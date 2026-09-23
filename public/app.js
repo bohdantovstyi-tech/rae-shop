@@ -27,7 +27,6 @@ window.Webflow.push(() => {
   // TODO: заповнити фінальним URL перед продом (див. PROD_CHECKLIST.md, розділ 2).
   const CART_PAGE_URL = "";
 
-  // ==============================
   // СТОРІНКА ТОВАРУ
   // ==============================
   const isProductPage = !!document.querySelector('.product');
@@ -121,7 +120,6 @@ window.Webflow.push(() => {
     }
   }
 
-  // ==============================
   // ДОДАВАННЯ / ІНКРЕМЕНТ / ДЕКРЕМЕНТ / ВИДАЛЕННЯ
   // ==============================
   function addToCart(button) {
@@ -168,13 +166,12 @@ window.Webflow.push(() => {
     updateGlobalCartQuantity();
   }
 
-  // Делегування кліків: додати у кошик
   document.addEventListener("click", (e) => {
     const btn = e.target.closest(".js-add-to-cart");
     if (!btn) return;
     if (btn.tagName === "A") e.preventDefault();
     addToCart(btn);
-    // Редірект на сторінку кошика після додавання — лише якщо URL заданий
+
     if (CART_PAGE_URL) {
       setTimeout(() => {
         window.location.href = CART_PAGE_URL;
@@ -241,7 +238,6 @@ window.Webflow.push(() => {
     if (index >= 0) removeFromCart(index);
   });
 
-  // ==============================
   // РЕНДЕР КОШИКА
   // ==============================
   function renderCart() {
@@ -261,8 +257,6 @@ window.Webflow.push(() => {
         </div>
       `;
       if (cartBottom) cartBottom.style.display = "none";
-      // Кошик спорожнів (останню позицію видалили або "-" довів кількість до 0) —
-      // модалці більше нема що показувати, закриваємо її замість порожнього екрана
       closeOpenCartModal();
     } else {
       cart.forEach((item, index) => {
@@ -338,7 +332,6 @@ window.Webflow.push(() => {
     }
   }
 
-  // ==============================
   // WFP ХЕЛПЕРИ
   // ==============================
   function toMoney(value) {
@@ -347,10 +340,6 @@ window.Webflow.push(() => {
     return n.toFixed(2);
   }
 
-  // Вшиває конфігурації товару (матеріал, колір, розміри) у назву позиції.
-  // Це головна відмінність Rae від Punkt: WFP не має окремих полів під варіанти,
-  // тож усе, що покупець обрав, має потрапити в productName одним рядком.
-  // Рядок іде в HMAC-підпис, тому на беку його НЕ можна додатково трансформувати.
   function composeProductName(item) {
     const size = item.height && item.radius ? `${item.height}x${item.radius} CM` : "";
     const parts = [item.name, item.material, item.color, size].filter(Boolean);
@@ -359,7 +348,6 @@ window.Webflow.push(() => {
   }
 
   function mapCartToWfpArrays(cart) {
-    // однаковий порядок для всіх масивів — критично для підпису
     const productName = [];
     const productPrice = [];
     const productCount = [];
@@ -385,7 +373,6 @@ window.Webflow.push(() => {
     const { productName, productPrice, productCount } = mapCartToWfpArrays(cart);
     const total = cart.reduce((sum, item) => sum + item.price * item.cnt, 0);
 
-    // формуємо payload без підпису — бек його порахує
     const wfp = {
       merchantAuthType: "SimpleSignature",
       merchantTransactionType: "AUTO",
@@ -402,19 +389,14 @@ window.Webflow.push(() => {
       productPrice,
       productCount,
 
-      // UX/налаштування
       defaultPaymentSystem: WFP_DEFAULT_PSP,
       paymentSystems: WFP_PAYMENT_SYSTEMS,
       deliveryList: WFP_DELIVERY_LIST,
-
-      // returnUrl і serviceUrl підставляє бекенд з env — клієнт їх не шле,
-      // щоб не мати змоги перенаправити callback про оплату на свій сервер
     };
 
     return wfp;
   }
 
-  // Відправка POST-форми (fallback, якщо бек поверне "mode: form")
   function postViaForm(actionUrl, fields) {
     const form = document.createElement("form");
     form.method = "POST";
@@ -441,7 +423,7 @@ window.Webflow.push(() => {
     document.body.appendChild(form);
     form.submit();
   }
-  // ==============================
+
   // OPEN/CLOSE CART MODAL
   // ==============================
   const cartGlobalWrapper = document.getElementById('cart-global-el');
@@ -454,14 +436,30 @@ window.Webflow.push(() => {
   const closeCartProductBtn = document.querySelector('[data-cart-product-button="close"]')
   const cartTotalProductEl = document.getElementById('cart-product-total-el');
 
-  // Закриває ту модалку кошика, яка зараз відкрита (глобальну або на сторінці
-  // товару) — викликається з renderCart(), коли кошик спорожнів
   function closeOpenCartModal() {
     if (cartGlobalHolder?.open) cartGlobalHolder.close();
     if (cartProductHolder?.open) cartProductHolder.close();
   }
 
-  // Глобальний кошик: тогл + accessibility
+  let lockedScrollY = 0;
+  let isScrollLocked = false;
+
+  function lockBackgroundScroll() {
+    if (isScrollLocked) return;
+    isScrollLocked = true;
+    lockedScrollY = window.scrollY || window.pageYOffset || 0;
+    document.body.style.top = `-${lockedScrollY}px`;
+    document.documentElement.classList.add('no-scroll');
+  }
+
+  function unlockBackgroundScroll() {
+    if (!isScrollLocked) return;
+    isScrollLocked = false;
+    document.documentElement.classList.remove('no-scroll');
+    document.body.style.top = '';
+    window.scrollTo(0, lockedScrollY);
+  }
+
   if (cartGlobalToggle && cartGlobalHolder) {
     cartGlobalToggle.setAttribute('aria-controls', 'cart-global-main');
     cartGlobalToggle.setAttribute('aria-expanded', 'false');
@@ -471,18 +469,17 @@ window.Webflow.push(() => {
       cartGlobalHolder.showModal();
       cartGlobalToggle.setAttribute('aria-expanded', 'true');
       if (window.matchMedia('(max-width: 767px)').matches) {
-        document.documentElement.classList.add('no-scroll');
+        lockBackgroundScroll();
       }
     });
 
-    // Клік по backdrop <dialog> ставить e.target саме на сам діалог
     cartGlobalHolder.addEventListener('click', function(e){
       if (e.target === cartGlobalHolder) cartGlobalHolder.close();
     });
 
     cartGlobalHolder.addEventListener('close', function(){
       cartGlobalToggle.setAttribute('aria-expanded', 'false');
-      document.documentElement.classList.remove('no-scroll');
+      unlockBackgroundScroll();
     });
 
     closeCartGlobalBtn?.addEventListener('click', function(){
@@ -490,7 +487,6 @@ window.Webflow.push(() => {
     })
   }
 
-  // Кошик на сторінці товару: тогл + accessibility
   if (cartToggleProductBtn && cartProductHolder) {
     cartToggleProductBtn.setAttribute('aria-controls', 'cart-product-main');
     cartToggleProductBtn.setAttribute('aria-expanded', 'false');
@@ -500,7 +496,7 @@ window.Webflow.push(() => {
       cartProductHolder.showModal();
       cartToggleProductBtn.setAttribute('aria-expanded', 'true');
       if (window.matchMedia('(max-width: 767px)').matches) {
-        document.documentElement.classList.add('no-scroll');
+        lockBackgroundScroll();
       }
     });
 
@@ -510,7 +506,7 @@ window.Webflow.push(() => {
 
     cartProductHolder.addEventListener('close', function () {
       cartToggleProductBtn.setAttribute('aria-expanded', 'false');
-      document.documentElement.classList.remove('no-scroll');
+      unlockBackgroundScroll();
     });
 
     closeCartProductBtn?.addEventListener('click', function () {
@@ -519,12 +515,9 @@ window.Webflow.push(() => {
   }
 
 
-  // ==============================
+
   // ЧЕК-АУТ
   // ==============================
-
-  // fetch з повторними спробами (exponential backoff) для тимчасових мережевих збоїв.
-  // 4xx НЕ ретраяться — це помилки самого запиту, повтор дасть той самий результат.
   async function fetchWithRetry(url, options, { retries = 2, baseDelayMs = 800 } = {}) {
     let lastError;
 
@@ -548,8 +541,6 @@ window.Webflow.push(() => {
     throw lastError;
   }
 
-  // .checkout-button у Webflow — зазвичай <a> або <div>, а не <button>, тож
-  // властивість disabled на ньому не працює. Стан блокування тримаємо в aria-disabled.
   function setCheckoutButtonLoading(btn, isLoading) {
     if (isLoading) {
       btn.dataset.originalText = btn.textContent;
@@ -581,13 +572,12 @@ window.Webflow.push(() => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           provider: "wayforpay",
-          wfp: wfpPayload, // бек рахує merchantSignature та викликає offline
+          wfp: wfpPayload, 
         }),
       });
       const data = await res.json();
       console.log("Відповідь з Netlify (checkout):", data);
 
-      // A) Offline-режим — отримали URL для оплати
       if (data && data.mode === "offline" && data.payUrl) {
         console.log("payUrl:", data.payUrl);
         if (ENABLE_AUTO_REDIRECT) {
@@ -596,7 +586,6 @@ window.Webflow.push(() => {
         return;
       }
 
-      // B) Fallback — бек повернув поля для стандартного HTML POST
       if (data && data.mode === "form" && data.wfp?.actionUrl && data.wfp?.fields) {
         console.log("Fallback to form POST:", data.wfp);
         if (ENABLE_AUTO_REDIRECT) {
@@ -615,8 +604,6 @@ window.Webflow.push(() => {
     }
   }
 
-  // Клік по кнопці оформлення замовлення.
-  // aria-disabled — і індикатор стану, і захист від подвійного сабміту.
   document.addEventListener("click", (e) => {
     const btn = e.target.closest(".checkout-button");
     if (!btn || btn.getAttribute("aria-disabled") === "true") return;
@@ -625,7 +612,6 @@ window.Webflow.push(() => {
     submitOrder(btn);
   });
 
-  // Ініціалізація
   renderCart();
   updateGlobalCartQuantity();
 });

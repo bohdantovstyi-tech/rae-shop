@@ -1,9 +1,12 @@
-/* .w-nav-overlay {
-    display: none !important;
-    pointer-events: none !important;
-} */
 
 html.no-scroll {
+    overflow: hidden;
+}
+
+html.no-scroll body {
+    position: fixed;
+    left: 0;
+    right: 0;
     overflow: hidden;
 }
 
