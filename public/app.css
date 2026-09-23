@@ -3,13 +3,6 @@ html.no-scroll {
     overflow: hidden;
 }
 
-html.no-scroll body {
-    position: fixed;
-    left: 0;
-    right: 0;
-    overflow: hidden;
-}
-
 .cart-inner-empty-wrap{
     font-size: 0.875rem;
     padding-bottom: 2rem;

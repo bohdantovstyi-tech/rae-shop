@@ -424,6 +424,64 @@ window.Webflow.push(() => {
     form.submit();
   }
 
+  // ==============================
+  // UTILS: touch-scroll-lock
+  // ==============================
+  // Сам html.no-scroll (overflow:hidden) не встигає зупинити вже запущену
+  // інерцію свайпу на iOS/WebKit — рух іде на окремому compositor-потоці й
+  // ігнорує зміни стилів з основного JS-потоку. Тому додатково перехоплюємо
+  // сам touchmove: скролити дозволяємо лише
+  // всередині контейнера, який реально може скролитись (напр. список
+  // товарів у кошику), і лише поки в нього є куди — на межі (початок/кінець
+  // списку) свайп теж гаситься, щоб він не "просочився" далі на фон.
+  function createTouchScrollGuard() {
+    let touchStartY = 0;
+    let scrollableTarget = null;
+
+    function findScrollableAncestor(el) {
+      while (el && el !== document.body) {
+        if (el.scrollHeight > el.clientHeight) return el;
+        el = el.parentElement;
+      }
+      return null;
+    }
+
+    function onTouchStart(e) {
+      touchStartY = e.touches[0].clientY;
+      scrollableTarget = findScrollableAncestor(e.target);
+    }
+
+    function onTouchMove(e) {
+      if (!scrollableTarget) {
+        e.preventDefault();
+        return;
+      }
+
+      const deltaY = e.touches[0].clientY - touchStartY;
+      const isSwipingDown = deltaY > 0; // палець вниз -> контент їде до початку списку
+      const atTop = scrollableTarget.scrollTop <= 0;
+      const atBottom = scrollableTarget.scrollTop + scrollableTarget.clientHeight >= scrollableTarget.scrollHeight;
+
+      if ((isSwipingDown && atTop) || (!isSwipingDown && atBottom)) {
+        e.preventDefault();
+      }
+    }
+
+    return {
+      lock() {
+        document.addEventListener('touchstart', onTouchStart, { passive: true });
+        document.addEventListener('touchmove', onTouchMove, { passive: false });
+      },
+      unlock() {
+        document.removeEventListener('touchstart', onTouchStart);
+        document.removeEventListener('touchmove', onTouchMove);
+        scrollableTarget = null;
+      },
+    };
+  }
+
+  const touchScrollGuard = createTouchScrollGuard();
+
   // OPEN/CLOSE CART MODAL
   // ==============================
   const cartGlobalWrapper = document.getElementById('cart-global-el');
@@ -441,23 +499,20 @@ window.Webflow.push(() => {
     if (cartProductHolder?.open) cartProductHolder.close();
   }
 
-  let lockedScrollY = 0;
   let isScrollLocked = false;
 
   function lockBackgroundScroll() {
     if (isScrollLocked) return;
     isScrollLocked = true;
-    lockedScrollY = window.scrollY || window.pageYOffset || 0;
-    document.body.style.top = `-${lockedScrollY}px`;
     document.documentElement.classList.add('no-scroll');
+    touchScrollGuard.lock();
   }
 
   function unlockBackgroundScroll() {
     if (!isScrollLocked) return;
     isScrollLocked = false;
     document.documentElement.classList.remove('no-scroll');
-    document.body.style.top = '';
-    window.scrollTo(0, lockedScrollY);
+    touchScrollGuard.unlock();
   }
 
   if (cartGlobalToggle && cartGlobalHolder) {
