@@ -261,6 +261,9 @@ window.Webflow.push(() => {
         </div>
       `;
       if (cartBottom) cartBottom.style.display = "none";
+      // Кошик спорожнів (останню позицію видалили або "-" довів кількість до 0) —
+      // модалці більше нема що показувати, закриваємо її замість порожнього екрана
+      closeOpenCartModal();
     } else {
       cart.forEach((item, index) => {
         const itemTotal = item.price * item.cnt;
@@ -450,7 +453,13 @@ window.Webflow.push(() => {
   const cartProductHolder = document.getElementById('cart-product-main');
   const closeCartProductBtn = document.querySelector('[data-cart-product-button="close"]')
   const cartTotalProductEl = document.getElementById('cart-product-total-el');
-  
+
+  // Закриває ту модалку кошика, яка зараз відкрита (глобальну або на сторінці
+  // товару) — викликається з renderCart(), коли кошик спорожнів
+  function closeOpenCartModal() {
+    if (cartGlobalHolder?.open) cartGlobalHolder.close();
+    if (cartProductHolder?.open) cartProductHolder.close();
+  }
 
   // Глобальний кошик: тогл + accessibility
   if (cartGlobalToggle && cartGlobalHolder) {
