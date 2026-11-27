@@ -46,7 +46,6 @@
 rae-shop-codebase/
 ├── CLAUDE.md
 ├── DOM_HOOKS.md              # контракт селекторів із Webflow
-├── MACRO_PLAN.md             # історичний план перенесення архітектури Punkt у Rae
 ├── docs/                     # wayforpay, brevo-and-blobs, env, prod-checklist
 ├── .env.example              # перелік env-змінних (без значень)
 ├── netlify.toml              # publish/functions, schedule cleanup-orders, command (не видаляти)

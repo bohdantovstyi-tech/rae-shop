@@ -106,6 +106,34 @@ WFP_SERVICE_URL=https://<slug>--rae-shop.netlify.live/.netlify/functions/wfp-cal
 Потік: харнес → checkout на localhost → сторінка WFP sandbox → колбек через тунель
 (`WFP_SERVICE_URL`) → логи в терміналі `netlify dev`.
 
+### Ручні перевірки checkout
+
+При запущеному `npm run dev` і `WFP_TEST_MODE=true`:
+
+```bash
+URL=http://localhost:8888/.netlify/functions/checkout
+
+# валідний payload → 200, mode "offline" і payUrl (або mode "form")
+curl -s -X POST $URL -H 'Content-Type: application/json' -d '{"provider":"wayforpay","wfp":{
+  "orderDate":1700000000,"amount":"200.00","currency":"USD",
+  "productName":["Table, Oak, Black, 45x60 CM"],"productPrice":["100.00"],"productCount":["2"]}}'
+
+# amount не збігається з сумою → 400 "Invalid payload" з масивом details
+curl -s -X POST $URL -H 'Content-Type: application/json' -d '{"provider":"wayforpay","wfp":{
+  "orderDate":1700000000,"amount":"999.00","currency":"USD",
+  "productName":["Table"],"productPrice":["100.00"],"productCount":["2"]}}'
+
+# без provider → 400
+curl -s -X POST $URL -H 'Content-Type: application/json' -d '{"wfp":{}}'
+
+# GET → 405 (так само для wfp-callback); OPTIONS → 200 з CORS-заголовками
+curl -s -o /dev/null -w '%{http_code}\n' $URL
+curl -s -i -X OPTIONS $URL | grep -i '^HTTP\|access-control'
+```
+
+Колбек і «лист рівно один раз» — `scripts/replay-callback.js`, див.
+[brevo-and-blobs.md](brevo-and-blobs.md#ручна-перевірка-лист-рівно-один-раз).
+
 ### Юніт-тести
 
 `npm test` (vitest): утиліти бекенду (`netlify/functions/utils/*.test.js`) і чисті функції
