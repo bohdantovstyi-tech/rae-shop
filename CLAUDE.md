@@ -24,7 +24,7 @@
 | міняти лист, шаблон Brevo, сховище замовлень, cleanup | [docs/brevo-and-blobs.md](docs/brevo-and-blobs.md) |
 | додавати/міняти env-змінні, локальний тунель, деплой | [docs/env.md](docs/env.md) |
 | іти на прод, закривати відкриті пункти | [docs/prod-checklist.md](docs/prod-checklist.md) |
-| міняти DOM-логіку в `app.js` або розмітку в Webflow | [DOM_HOOKS.md](DOM_HOOKS.md) |
+| міняти DOM-логіку в `app.js` або розмітку в Webflow | [docs/dom-hooks.md](docs/dom-hooks.md) |
 
 ## Стек
 
@@ -45,8 +45,7 @@
 ```
 rae-shop-codebase/
 ├── CLAUDE.md
-├── DOM_HOOKS.md              # контракт селекторів із Webflow
-├── docs/                     # wayforpay, brevo-and-blobs, env, prod-checklist
+├── docs/                     # wayforpay, brevo-and-blobs, env, prod-checklist, dom-hooks
 ├── .env.example              # перелік env-змінних (без значень)
 ├── netlify.toml              # publish/functions, schedule cleanup-orders, command (не видаляти)
 ├── scripts/
@@ -82,7 +81,7 @@ rae-shop-codebase/
   заморожений `window.RaeCartUtils` (їх тестує `test/app-utils.test.js`), DOM-логіка — у
   `window.Webflow.push(...)`. `CHECKOUT_ENDPOINT` — константа, локально перевизначається
   `window.RAE_CHECKOUT_ENDPOINT` (лише в `test/local-preview.html`). Селектори — контракт
-  з [DOM_HOOKS.md](DOM_HOOKS.md): зміна класу в Webflow ламає скрипт мовчки
+  з [docs/dom-hooks.md](docs/dom-hooks.md): зміна класу в Webflow ламає скрипт мовчки
 - **Лише сервер** визначає merchant-поля, секрет, `orderReference` (`RAE_` + 8 цифр),
   `apiVersion: "2"`, `serviceUrl`/`returnUrl` (з env). Клієнтські значення мовчки ігноруються,
   без 400 (старий `app.js` у кеші)

@@ -91,7 +91,7 @@
       (і не лишився в Webflow Custom code після тестів)
 - [ ] `CART_PAGE_URL` у `public/app.js` — `""`, редірект після додавання свідомо вимкнений
       (кошик у модалках). Заповнити, лише якщо редірект вирішать увімкнути
-- [ ] Селектори з [DOM_HOOKS.md](../DOM_HOOKS.md) звірені з розміткою Webflow-сайту Rae —
+- [ ] Селектори з [dom-hooks.md](dom-hooks.md) звірені з розміткою Webflow-сайту Rae —
       зокрема `.checkout-button`, формат `data-price` і відсутність дублікатів `#cart-container`
 - [ ] `netlify.toml`: `cleanup-orders` має `schedule = "@daily"`, `command` не видалено
 - [ ] `npm test` зелений

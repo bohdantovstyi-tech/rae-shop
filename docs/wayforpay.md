@@ -58,7 +58,7 @@ https://wiki.wayforpay.com/ru/wiki/default/test. Ним зручно перев�
 ## Конфігурації товару в `productName`
 
 Головна відмінність Rae: товар має колір, матеріал, висоту й радіус (радіо-інпути на сторінці
-товару, див. [DOM_HOOKS.md](../DOM_HOOKS.md)). Вони зберігаються в позиції кошика, а перед
+товару, див. [dom-hooks.md](dom-hooks.md)). Вони зберігаються в позиції кошика, а перед
 відправкою склеюються в назву:
 
 ```js
@@ -167,7 +167,7 @@ text/plain з JSON, form-urlencoded (звичайні пари, JSON як тіл
 - **«Назад» зі сторінки WFP** (bfcache): обробник `pageshow` з `event.persisted` знімає
   блокування кнопки й перемальовує кошик з localStorage.
 - **Ціна з DOM**: `parsePrice(data-price)` лишає цифри й крапку, округлює до центів,
-  невалідна або ≤ 0 → товар не додається. Контракт `data-price` — у [DOM_HOOKS.md](../DOM_HOOKS.md).
+  невалідна або ≤ 0 → товар не додається. Контракт `data-price` — у [dom-hooks.md](dom-hooks.md).
 
 ## Безпека checkout
 
