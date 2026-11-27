@@ -202,7 +202,8 @@ window.Webflow.push(() => {
     window.RAE_CHECKOUT_ENDPOINT || "https://rae-shop.netlify.app/.netlify/functions/checkout";
 
   // Сторінка кошика на Webflow-сайті. Порожньо = редірект після додавання вимкнено.
-  // TODO: заповнити фінальним URL перед продом (див. PROD_CHECKLIST.md, розділ 2).
+  // Свідомо вимкнено (кошик у модалках); заповнити, лише якщо редірект вирішать
+  // увімкнути (див. docs/prod-checklist.md, розділ 4).
   const CART_PAGE_URL = "";
 
   // СТОРІНКА ТОВАРУ
