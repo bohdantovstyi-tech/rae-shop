@@ -3,186 +3,107 @@
 ## Опис проєкту
 
 Кастомний JS-код кошика та checkout-логіки для сайту **Rae** (столики) на **Webflow**.
-Скрипт підключається у Webflow через custom code (`<script src="...">`) і не є SPA/React —
-це незалежний проєкт від глобального JS-стеку.
+Скрипт підключається у Webflow через custom code (`<script src="https://rae-shop.netlify.app/app.js">`)
+і не є SPA/React — це незалежний проєкт від глобального JS-стеку.
 
 Функціонал:
 - Кошик у `localStorage` (TTL 3 дні): додавання, +/-, видалення, рендер, дві модалки
-- Ініціація оплати через **WayForPay** (Purchase, offline-режим з підписом на бекенді)
-- Підтвердження замовлення через **Brevo Transactional Email API** (бекенд,
-  `netlify/functions/utils/brevo.js`, викликається з `wfp-callback.js`)
+- Оплата через **WayForPay** (Purchase, offline-режим, підпис лише на бекенді)
+- Лист-підтвердження через **Brevo Transactional Email API** рівно один раз
+  (Netlify Blobs як сховище замовлень)
 
-**Ключова відмінність від споріднених проєктів (Punkt):** товар у Rae має конфігурації —
-колір (`color` + `colorSample`), матеріал (`material`), висота (`height`) і радіус (`radius`).
-Вони вибираються радіо-інпутами на сторінці товару, зберігаються в позиції кошика і
-**вшиваються одним рядком у `productName`** перед відправкою в WayForPay
-(див. `composeProductName` у `public/app.js`).
+**Ключова відмінність Rae:** товар має конфігурації — колір, матеріал, висота, радіус.
+Вони вибираються радіо-інпутами, зберігаються в позиції кошика і **вшиваються одним рядком у
+`productName`** (`composeProductName` у `public/app.js`) — цей рядок іде в підпис, Blobs і лист.
 
-## Стек і залежності
+## Документація — читати перед…
+
+| Перед тим як… | Читати |
+|---|---|
+| міняти checkout, підписи, колбек, CORS, фронтовий checkout | [docs/wayforpay.md](docs/wayforpay.md) |
+| міняти лист, шаблон Brevo, сховище замовлень, cleanup | [docs/brevo-and-blobs.md](docs/brevo-and-blobs.md) |
+| додавати/міняти env-змінні, локальний тунель, деплой | [docs/env.md](docs/env.md) |
+| іти на прод, закривати відкриті пункти | [docs/prod-checklist.md](docs/prod-checklist.md) |
+| міняти DOM-логіку в `app.js` або розмітку в Webflow | [DOM_HOOKS.md](DOM_HOOKS.md) |
+
+## Стек
 
 - **Хостинг/деплой**: GitHub (`bohdantovstyi-tech/rae-shop`) → Netlify, сайт **rae-shop**
-  (`https://rae-shop.netlify.app`, admin: `https://app.netlify.com/projects/rae-shop`),
-  підключений через `netlify link`; авто-деплой при push у `main`
-- **Бекенд**: Netlify Functions (Node.js)
-- **Платежі**: WayForPay API (HMAC-підпис рахується лише на бекенді)
-- **Email**: Brevo Transactional Email API (`api-key` + `templateId`, звичайний `fetch`
-  без SDK) — окремий Brevo-акаунт клієнта Rae, не спільний з іншими проєктами
-- **Мова**: vanilla JavaScript, без фреймворків і без TypeScript
-- **Локальна розробка**: `netlify-cli` (devDependency) для `netlify dev --live`
-- **Юніт-тести**: `vitest` (devDependency), `npm test`
-- **Сховище замовлень**: `@netlify/blobs` (dependency) — без env-змінних; `netlify dev`
-  використовує локальне сховище в `.netlify/`, окреме від продового
+  (`https://rae-shop.netlify.app`); авто-деплой при push у `main`
+- **Бекенд**: Netlify Functions (Node.js, Lambda-формат `export async function handler(event)`)
+- **Платежі**: WayForPay; **Email**: Brevo (окремий акаунт клієнта Rae, `fetch` без SDK)
+- **Сховище замовлень**: `@netlify/blobs` (dependency), без env-змінних
+- **Мова**: vanilla JavaScript, без фреймворків і TypeScript
+- **Dev**: `netlify-cli` (`npm run dev` → `netlify dev --live`), `vitest` (`npm test`)
 
-> **Збірки немає.** У проєкті немає Parcel/Webpack/Vite. Директорія `public/` публікується
-> Netlify **як є** (`publish = "public"` у `netlify.toml`), тож `public/app.js` — це той самий
-> файл, який завантажує браузер. Наслідок: у `public/app.js` **не можна** використовувати
-> `import`/`export` і `process.env` — усе має бути самодостатнім скриптом в одному
-> `Webflow.push(...)`.
-
-> Примітка: глобальні правила користувача (React 18, Radix UI тощо) стосуються інших
-> проєктів. Тут стек навмисно інший — vanilla JS, бо код вбудовується в Webflow як
-> зовнішній `<script>`.
+> **Збірки немає.** `public/` публікується Netlify **як є** (`publish = "public"`), тож
+> `public/app.js` — той самий файл, що завантажує браузер. У ньому **не можна** `import`/`export`
+> і `process.env`. Глобальні правила користувача (React, Radix тощо) тут не діють.
 
 ## Структура репозиторію
 
 ```
 rae-shop-codebase/
-├── CLAUDE.md                 # цей файл
-├── MACRO_PLAN.md             # план перенесення архітектури Punkt у Rae
-├── PROD_CHECKLIST.md         # чекліст перед продом
+├── CLAUDE.md
 ├── DOM_HOOKS.md              # контракт селекторів із Webflow
+├── MACRO_PLAN.md             # історичний план перенесення архітектури Punkt у Rae
+├── docs/                     # wayforpay, brevo-and-blobs, env, prod-checklist
 ├── .env.example              # перелік env-змінних (без значень)
-├── netlify.toml              # publish/functions конфіг Netlify
-├── package.json
+├── netlify.toml              # publish/functions, schedule cleanup-orders, command (не видаляти)
 ├── scripts/
 │   ├── dev.sh                # netlify dev --live
 │   └── replay-callback.js    # ручна перевірка: двічі шле Approved-колбек на localhost
-├── public/                   # публікується Netlify як є
-│   ├── app.js                # уся логіка кошика та checkout
+├── public/                   # публікується як є
+│   ├── app.js                # одна IIFE: кошик + checkout; назовні лише window.RaeCartUtils
 │   ├── app.css
 │   └── index.html
-├── netlify/
-│   └── functions/
-│       ├── checkout.js       # Purchase: orderReference, HMAC-підпис, offline-запит з fallback на form POST
-│       ├── wfp-callback.js   # serviceUrl webhook: перевірка підпису, ACK, Brevo-лист (один раз)
-│       ├── cleanup-orders.js # scheduled @daily: видаляє записи Blobs старші за 7 днів
-│       └── utils/
-│           ├── validate-wfp.js       # валідація payload перед підписом
-│           ├── wfp-signature.js      # базові рядки WFP + HMAC
-│           ├── wfp-config.js         # мерчант/секрет/режим + sandbox-дефолти
-│           ├── order-reference.js    # серверний номер замовлення RAE_<8 цифр>
-│           ├── brevo.js              # Brevo Transactional Email API клієнт
-│           ├── order-store.js        # Netlify Blobs: замовлення pending/sent, cleanup
-│           ├── validate-wfp.test.js
-│           ├── wfp-signature.test.js
-│           ├── wfp-config.test.js
-│           ├── order-reference.test.js
-│           ├── order-store.test.js
-│           └── brevo.test.js
-└── test/
-    └── local-preview.html    # HTML-харнес для локального тестування без Webflow
+├── test/
+│   ├── app-utils.test.js     # юніт-тести чистих функцій фронту (через window.RaeCartUtils)
+│   └── local-preview.html    # харнес без Webflow
+└── netlify/functions/
+    ├── checkout.js           # Purchase: orderReference, підпис, offline з fallback на form POST
+    ├── wfp-callback.js       # колбек: перевірка підпису, ACK, лист Brevo рівно один раз
+    ├── cleanup-orders.js     # scheduled @daily: видаляє записи Blobs старші за 7 днів
+    └── utils/                # кожен модуль має *.test.js
+        ├── wfp-config.js         # режим live/test, мерчант, секрет, sandbox-дефолти
+        ├── wfp-signature.js      # базові рядки WFP, HMAC-MD5, safeEqual
+        ├── validate-wfp.js       # валідація payload перед підписом
+        ├── order-reference.js    # RAE_<8 цифр>
+        ├── order-store.js        # Netlify Blobs: pending/sent, cleanup
+        ├── parse-callback-body.js# розбір тіла колбеку всіх content-type
+        ├── cors.js               # allow-list з CORS_ALLOWED_ORIGIN
+        └── brevo.js              # Brevo Transactional Email API
 ```
 
-## Frontend-конвенції
+## Ключові інваріанти
 
-- Уся логіка кошика та checkout — в одному файлі `public/app.js`, усередині
-  `window.Webflow.push(() => { ... })`
-- Файл віддається Netlify як статика й підключається у Webflow custom code:
-  `<script src="https://rae-shop.netlify.app/app.js"></script>`
-- Script-теги не підпадають під CORS — підвантаження скрипта з іншого домену не проблема
-- Ніяких `import`/`export` у `public/app.js` — збірки немає, браузер отримує файл як є
-- Селектори, які скрипт очікує знайти в розмітці Webflow, задокументовані в
-  [`DOM_HOOKS.md`](./DOM_HOOKS.md). Це контракт: зміна класу в Webflow ламає скрипт мовчки
-- `CHECKOUT_ENDPOINT` — константа в коді з можливістю локального перевизначення через
-  `window.RAE_CHECKOUT_ENDPOINT` (виставляється лише в `test/local-preview.html`)
+Деталі й обґрунтування — у `docs/`. Коротко те, що не можна зламати:
 
-## Backend-конвенції (netlify/functions)
+- **Фронт** (`public/app.js`): уся логіка в одній IIFE; чисті функції й константи — у
+  заморожений `window.RaeCartUtils` (їх тестує `test/app-utils.test.js`), DOM-логіка — у
+  `window.Webflow.push(...)`. `CHECKOUT_ENDPOINT` — константа, локально перевизначається
+  `window.RAE_CHECKOUT_ENDPOINT` (лише в `test/local-preview.html`). Селектори — контракт
+  з [DOM_HOOKS.md](DOM_HOOKS.md): зміна класу в Webflow ламає скрипт мовчки
+- **Лише сервер** визначає merchant-поля, секрет, `orderReference` (`RAE_` + 8 цифр),
+  `apiVersion: "2"`, `serviceUrl`/`returnUrl` (з env). Клієнтські значення мовчки ігноруються,
+  без 400 (старий `app.js` у кеші)
+- **Режим WFP** — лише через `utils/wfp-config.js`, спільний для checkout і callback.
+  Sandbox-креденшли закомічені навмисно й діють **лише при `WFP_TEST_MODE=true`**; інакше live,
+  де `WFP_MERCHANT_ACCOUNT`, `WFP_MERCHANT_DOMAIN`, `WFP_SECRET_KEY`, `WFP_SERVICE_URL`
+  обов'язкові (бракує → 500 `"Checkout failed"` + назва в `console.error`)
+- **Колбек завжди повертає ACK.** Збої Brevo і Blobs логуються, але не блокують ні ACK, ні оплату
+- **Лист рівно один раз**: запис `sent` у Blobs → пропуск; позначка ставиться після листа
+- **CORS**: checkout — allow-list з `CORS_ALLOWED_ORIGIN` (порожньо = `*`), колбек — `*`
+- Реальні токени (WFP live, Brevo) — **тільки** в Netlify UI; `.env` не комітити
 
-- Кожна функція — окремий файл у `netlify/functions/`; спільна логіка — в `utils/`
-- HMAC-підпис WayForPay рахується **лише на бекенді**, ніколи у фронтенд-коді
-- **CORS**: на відміну від `<script src>`, виклик `fetch(CHECKOUT_ENDPOINT)` з `app.js`
-  до Netlify Function — це cross-origin XHR (домен Webflow ≠ домен Netlify). Кожна функція
-  повертає `Access-Control-Allow-Origin` з `CORS_ALLOWED_ORIGIN` (порожньо = `*`)
-- `netlify/functions/` **комітиться в git** (на відміну від `.netlify/`) — саме так
-  GitHub → Netlify інтеграція деплоїть функції при push
-- Мерчант, секрет і режим live/test — лише через `utils/wfp-config.js`. Обидві функції
-  (`checkout.js` і `wfp-callback.js`) беруть їх звідти; якщо вони розійдуться за режимом
-  чи секретом — підпис на checkout і перевірка на callback не зійдуться
-- Креденшли пісочниці WFP (`test_merch_n1` / `www.market.ua` / тестовий ключ) **зашиті
-  в `wfp-config.js` і закомічені навмисно** — це публічні значення з доки WFP. Вони
-  підставляються **лише при `WFP_TEST_MODE=true`**, тоді інші WFP-змінні можна не задавати.
-  Будь-яке інше значення або відсутність змінної означає live: `WFP_MERCHANT_ACCOUNT`,
-  `WFP_MERCHANT_DOMAIN`, `WFP_SECRET_KEY` і `WFP_SERVICE_URL` обов'язкові. Якщо якоїсь бракує, checkout повертає 500
-  `"Checkout failed"`, а назву змінної пише в `console.error`. Локально (`.env`) і на
-  draft-деплоях `WFP_TEST_MODE=true` треба ставити явно. Реальні клієнтські токени
-  (WFP live + Brevo) задаються **тільки** в Netlify UI
-- `serviceUrl` і `returnUrl` беруться **лише** з env (`WFP_SERVICE_URL`, `WFP_RETURN_URL`),
-  щоб клієнт не міг перенаправити callback на свій сервер. Ці поля **не входять** у рядок
-  підпису WFP Purchase. У тестовому режимі відсутній `WFP_SERVICE_URL` дає лише `console.warn`
-- `orderReference` (`RAE_` + 8 цифр, `utils/order-reference.js`), `apiVersion: "2"` і
-  merchant-поля визначає **лише сервер**. Клієнтські значення цих полів checkout мовчки
-  ігнорує, без 400: старий `app.js` може ще лишатися в кеші браузера
-- **Netlify Blobs** (`@netlify/blobs`, store `orders`, ключ = `orderReference`,
-  `utils/order-store.js`): checkout зберігає позиції (назви вже з конфігураціями з
-  `composeProductName`) зі статусом `pending`; номер, що вже є в сховищі, → новий
-  (`onlyIfNew`). Сховище недоступне → оплата все одно йде (номер без перевірки на збіг)
-- Відправка email через Brevo після успішної оплати (`Approved && isSignatureValid`)
-  **рівно один раз**: запис `sent` → пропуск (`order already processed, skipping email`);
-  інакше лист, потім `markEmailSent`. Товари для листа — з Blobs, з колбеку лише як fallback.
-  Помилки Brevo і Blobs логуються (`console.error`), але **не блокують** ACK-відповідь WFP.
-  Дані про адресу доставки в листі відсутні — WFP не повертає їх у callback
+## Розробка, тести, деплой
 
-## Env-змінні
-
-Перелік у [`.env.example`](./.env.example). Реальні значення:
-- Локально — `.env` у корені (в `.gitignore`, ніколи не комітити)
-- Прод — Netlify UI → Site settings → Environment variables (сайт `rae-shop`)
-
-`CHECKOUT_ENDPOINT` як env-змінна тут **не потрібна** (на відміну від Punkt): збірки немає,
-підставити значення в бандл нікому, тож URL бекенду — константа в `public/app.js`.
-
-## Локальна розробка
-
-Один термінал, одна команда:
-
-```
-npm run dev
-```
-
-Це запускає `scripts/dev.sh` → `netlify dev --live`: локальний сервер зі статикою `public/`,
-функціями з `netlify/functions/` **і публічним тунелем**. У виводі шукати публічний URL виду
-`https://<slug>--rae-shop.netlify.live` — він потрібен для `WFP_SERVICE_URL`, бо WayForPay
-має достукатись до callback ззовні, а `localhost` для цього не годиться. URL стабільний
-(CLI зберігає slug у `.netlify/state.json`), тож у `.env` завжди URL тунелю, а в Netlify
-Production — лише реальний URL сайту; вручну нічого не перемикається, бо checkout передає
-`serviceUrl` з env у кожному запиті.
-
-Додатково: відкрити `test/local-preview.html` — харнес з тестовими товарами, радіо-інпутами
-конфігурацій, кошиком і модалками та заглушкою `window.Webflow` (реальний Webflow сам
-виконує чергу `Webflow.push(fn)`; тут її імітує `{ push: fn => fn() }`). Харнес підключає
-`../public/app.js` напряму — жодної збірки.
-
-Юніт-тести бекенд-утиліт: `npm test` (vitest). Фронтенд юніт-тестами не покривається —
-без бандлера `public/app.js` не імпортується в тест; для нього харнес + Playwright MCP.
-
-## Деплой
-
-Push у `main` на GitHub → Netlify деплоїть і статику (`public/`), і функції
-(`netlify/functions/`). Ручний деплой не потрібен.
-
-Збірки немає, але `command` у `netlify.toml` заданий явно (`echo ...`): у налаштуваннях
-сайту в Netlify UI лишилась команда `npm run build`, а такого скрипта в `package.json`
-немає, через що деплой падав. `netlify.toml` має пріоритет над UI, тож правити щось
-у Netlify не треба — **не видаляти `command` з `netlify.toml`**.
-
-Тестовий деплой без чіпання проду:
-`netlify deploy --no-build --dir public --functions netlify/functions` — дає окремий
-draft-URL. Зараз такі деплої закриті Netlify-авторизацією (`sso_login_context:
-non_production`), тож із Webflow вони не підвантажаться, поки захист не вимкнути
-в Site configuration → Access & security.
-
-**Перед публікацією на прод з реальними клієнтськими токенами WFP** — пройтись за
-чеклістом [`PROD_CHECKLIST.md`](./PROD_CHECKLIST.md).
+- `npm run dev` — статика `public/`, функції і стабільний тунель `https://<slug>--rae-shop.netlify.live`
+  (потрібен для `WFP_SERVICE_URL`). Деталі й підводні камені — [docs/env.md](docs/env.md)
+- `npm test` — vitest: утиліти бекенду + чисті функції фронту. DOM — у харнесі
+  `test/local-preview.html` (вручну або Playwright)
+- Деплой: push у `main` → Netlify (статика + функції). **Не видаляти `command` з `netlify.toml`**
+- Перед продом — [docs/prod-checklist.md](docs/prod-checklist.md)
 
 ## Конвенції коду/гіту
 
@@ -194,25 +115,12 @@ non_production`), тож із Webflow вони не підвантажаться
 - Мова спілкування — **завжди українська**: звіти, пояснення, питання, інструкції.
   Коментарі в коді й повідомлення комітів (`type: опис`) — теж українською
 
-## Відкриті питання / TODO
+## Відкриті питання
 
-- [ ] **Захист від підміни ціни товару** — `validate-wfp.js` звіряє лише внутрішню
-  узгодженість payload, серверного джерела правди по цінах немає. Деталі й варіант
-  рішення — [`PROD_CHECKLIST.md`](./PROD_CHECKLIST.md), розділ 5.
-  **Обов'язково закрити перед продом з реальними платежами**
-- [ ] **Точний домен Webflow-сайту Rae** для `WFP_MERCHANT_DOMAIN` і `CORS_ALLOWED_ORIGIN`
-  (у порожньому кошику `public/app.js` посилається на `https://rae-otsedesign.webflow.io`,
-  але як фінальний домен це не підтверджено)
-- [ ] **`CART_PAGE_URL` у `public/app.js`** — зараз `""`, тож редірект на сторінку кошика
-  після додавання товару вимкнений. Це свідоме рішення (у Rae кошик у модалках),
-  переглянути, якщо поведінку захочуть змінити
-- [ ] **Валюта** — `WFP_CURRENCY = "USD"` у `public/app.js`, `ALLOWED_CURRENCIES` у
-  `validate-wfp.js` — усі три (`UAH`, `USD`, `EUR`). Sandbox приймає будь-яку з них на
-  етапі створення платіжного URL, тож питання вирішує лише кабінет реального мерчанта.
-  Після підтвердження — звузити `ALLOWED_CURRENCIES` до фактично увімкнених
-- [ ] **Brevo-змінні** (`BREVO_API_KEY`, `BREVO_ORDER_CONFIRMATION_TEMPLATE_ID`,
-  `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME`) — ще не отримані. Поки їх немає, лист просто
-  не надсилається: помилка логується, ACK для WFP усе одно повертається
-- [ ] **Темплейт «Order confirmation» у Brevo** — створити з merge-тегами `orderNumber`,
-  `orderDate`, `recipientName`, `phone`, `products`, `total`. Без `deliveryAddress` і без
-  блоків наявності/передзамовлення. `products` приходить готовим рядком, не масивом
+Повний список — [docs/prod-checklist.md](docs/prod-checklist.md). Головне:
+
+- [ ] **Серверна перевірка цін** — блокер проду з реальними платежами
+- [ ] Звірка полів колбеку apiVersion 2 (адреса доставки в листі — після неї)
+- [ ] Brevo-доступи й шаблон «Order confirmation»
+- [ ] Валюта (`USD` не підтверджено) і фінальний домен Webflow для `WFP_MERCHANT_DOMAIN` /
+  `CORS_ALLOWED_ORIGIN` (зараз у коді `https://rae-otsedesign.webflow.io`)

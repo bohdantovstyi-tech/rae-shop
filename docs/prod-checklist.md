@@ -1,0 +1,134 @@
+# Чекліст перед продом (Rae — WayForPay checkout)
+
+Актуально з моменту, коли з'являються реальні клієнтські токени WFP і проєкт іде на прод.
+До того бекенд працює на публічному sandbox-мерчанті WFP (`WFP_TEST_MODE=true`), див.
+[env.md](env.md).
+
+---
+
+## 0. Блокери
+
+- [ ] **Серверна перевірка цін — блокер проду з реальними платежами.** Ціна приходить з браузера
+  (localStorage, з `data-price`), а `validate-wfp.js` звіряє лише внутрішню узгодженість
+  `amount == Σ productPrice × productCount`. Покупець може відредагувати `price` у localStorage:
+  `amount` і `productPrice` перерахуються з підробленого значення, і перевірка пройде.
+  - Ціна в Rae залежить від конфігурації (колір, матеріал, висота, радіус), а
+    `composeProductName` склеює конфігурацію в рядок назви.
+  - Потрібен серверний прайс (товар + конфігурація → ціна). Фронт має слати структуровані
+    позиції (назва + опції + `cnt`), а `productName` / `productPrice` / `amount` збирати й
+    перевіряти в `checkout.js` до підпису, в окремому модулі `utils/`.
+  - Звідки брати прайс (JSON у репо чи Webflow CMS API з токеном) — вирішити з клієнтом.
+  - Не зламати ланцюжок `composeProductName` → підпис → Blobs → лист (див.
+    [wayforpay.md](wayforpay.md#конфігурації-товару-в-productname)).
+
+- [ ] **Доступи до Brevo-акаунту клієнта Rae** (`BREVO_API_KEY`,
+  `BREVO_ORDER_CONFIRMATION_TEMPLATE_ID`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME`). Код готовий
+  і без них: лист не надсилається, помилка логується, ACK для WFP повертається.
+
+- [ ] **Валюта не підтверджена.** `WFP_CURRENCY = "USD"` у `public/app.js`, `ALLOWED_CURRENCIES`
+  у `validate-wfp.js` — `UAH`, `USD`, `EUR`. Sandbox приймає всі три, тож вирішує лише кабінет
+  реального мерчанта. Проти USD грає `deliveryList = "nova;nova_pl;other"` (Нова Пошта).
+  Після підтвердження: змінити константу і **звузити** `ALLOWED_CURRENCIES`.
+
+## 1. Перевірити (незакриті пункти міграції)
+
+- [ ] **Sandbox-оплата через тунель без `signature mismatch`.** `npm run dev`,
+  `test/local-preview.html` → кошик → оплата тестовою карткою WFP → у логах колбеку валідний
+  підпис і ACK. Підтверджує apiVersion 2, серверний `orderReference` і рефактори
+  (`timingSafeEqual`, `parse-callback-body.js`, `cors.js`) на живому колбеку.
+- [ ] **Звірка полів колбеку apiVersion 2.** Та сама оплата з `DEBUG_WFP_CALLBACK=1`: зберегти
+  тіло колбеку, звірити `deliveryName`, `deliveryPhone`, `deliveryAddress`, `clientName`,
+  `email`, `phone` з тим, що читає `wfp-callback.js` (зараз `clientFirstName/LastName`,
+  `email || clientEmail`, `phone || clientPhone`). За результатом:
+  - оновити розділ «apiVersion 2» у [wayforpay.md](wayforpay.md#apiversion-2);
+  - вирішити з клієнтом, чи додавати `deliveryAddress` у шаблон Brevo і чи брати
+    ім'я/телефон отримувача з `delivery*`.
+- [ ] **Лист рівно один раз з реальним Brevo.** Коли будуть `BREVO_*`: `scripts/replay-callback.js`
+  дає `Brevo order confirmation email sent`, потім `order already processed, skipping email`,
+  лист один. Див. [brevo-and-blobs.md](brevo-and-blobs.md#ручна-перевірка-лист-рівно-один-раз).
+- [ ] **Scheduled functions на плані сайту `rae-shop`.** Після деплою в Netlify → Functions у
+  `cleanup-orders` є позначка **Scheduled** (див. розділ 7).
+- [ ] **Звузити `passthrough` у `checkout.js`.** Зараз з клієнта проходять `regular*`
+  (регулярні платежі), `alternative*`, `client*`, `orderTimeout`/`orderLifetime`. Rae
+  використовує лише `paymentSystems`, `deliveryList`. Вирішити, що лишити.
+
+## 2. Netlify → Environment variables (сайт `rae-shop`)
+
+Контекст **Production**:
+- [ ] `WFP_MERCHANT_ACCOUNT` — реальний merchantAccount Rae
+- [ ] `WFP_MERCHANT_DOMAIN` — домен, зареєстрований у WFP (без протоколу)
+- [ ] `WFP_SECRET_KEY` — live-секрет
+- [ ] `WFP_SERVICE_URL` = `https://rae-shop.netlify.app/.netlify/functions/wfp-callback`
+      (без нього live-checkout повертає 500)
+- [ ] `WFP_TEST_MODE` **не** `true` (`false` або не задано)
+- [ ] `CORS_ALLOWED_ORIGIN` — усі домени Webflow-сайту через кому (staging `webflow.io` + прод
+      з `www` і без); фінальний домен Rae ще не підтверджено
+- [ ] `WFP_RETURN_URL` — сторінка «дякуємо», якщо її роблять (розділ 6)
+- [ ] `BREVO_API_KEY`, `BREVO_ORDER_CONFIRMATION_TEMPLATE_ID`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME`
+- [ ] `DEBUG_WFP_CALLBACK` **не** задано
+- [ ] `WFP_TEST_SECRET_KEY` у Production не потрібен
+
+Контекст **Deploy Previews**:
+- [ ] `WFP_TEST_MODE=true` — інакше прев'ю працюють у live (або падають з 500)
+
+## 3. Кабінет WFP і Brevo
+
+- [ ] WFP: домен мерчанта збігається з `WFP_MERCHANT_DOMAIN`
+- [ ] WFP: email покупця на сторінці оплати — обов'язковий (без нього лист не піде)
+- [ ] WFP: увімкнені валюти відповідають `WFP_CURRENCY` (розділ 0)
+- [ ] Brevo: домен відправника автентифіковано (DKIM/DMARC), відправник верифікований
+- [ ] Brevo: блокування невідомих IP вимкнено (інакше `401` з Netlify Functions)
+- [ ] Brevo: шаблон «Order confirmation» активний, містить `orderNumber`, `orderDate`,
+      `recipientName`, `phone`, `products`, `total`; `deliveryAddress` — за результатом звірки
+      (розділ 1). `products` — один текстовий блок, не цикл
+- [ ] Brevo: тестовий лист із шаблону доходить
+
+## 4. Код у репозиторії
+
+- [ ] `CHECKOUT_ENDPOINT` у `public/app.js` =
+      `https://rae-shop.netlify.app/.netlify/functions/checkout` — фінальний URL сайту
+- [ ] `window.RAE_CHECKOUT_ENDPOINT` не встановлюється ніде, крім `test/local-preview.html`
+      (і не лишився в Webflow Custom code після тестів)
+- [ ] `CART_PAGE_URL` у `public/app.js` — `""`, редірект після додавання свідомо вимкнений
+      (кошик у модалках). Заповнити, лише якщо редірект вирішать увімкнути
+- [ ] Селектори з [DOM_HOOKS.md](../DOM_HOOKS.md) звірені з розміткою Webflow-сайту Rae —
+      зокрема `.checkout-button`, формат `data-price` і відсутність дублікатів `#cart-container`
+- [ ] `netlify.toml`: `cleanup-orders` має `schedule = "@daily"`, `command` не видалено
+- [ ] `npm test` зелений
+
+## 5. Захист checkout (після блокера з цінами)
+
+1. [ ] **Rate limiting** для `checkout` (напр. ≤10 запитів/хв з IP) проти масового створення
+   рахунків WFP і записів у Blobs. Перевірити, чи доступний вбудований rate limiting Netlify
+   для Lambda-формату функцій на поточному тарифі.
+2. [ ] *(Опційно)* Turnstile / reCAPTCHA на кнопці оформлення, лише якщо в логах з'явиться спам.
+
+## 6. UX
+
+- [ ] `returnUrl` — сторінка «дякуємо» після оплати. Без неї покупець лишається на сторінці WFP.
+      `WFP_RETURN_URL` уже підтримується. Перевірити за документацією WFP, яким методом приходить
+      покупець: якщо POST, статична сторінка Webflow його не прийме, знадобиться функція-проксі
+      з редіректом
+- [ ] Очищення кошика після успішної оплати (на сторінці «дякуємо»). Зараз кошик лишається в
+      localStorage до TTL (3 дні)
+- [x] «Назад» зі сторінки WFP розблоковує кнопку оформлення (`pageshow`, bfcache)
+
+## 7. Перевірка після деплою
+
+1. [ ] Netlify → Functions → `cleanup-orders` має позначку **Scheduled** (розклад `@daily`
+   підхопився і доступний на плані сайту).
+2. [ ] Netlify Production: `WFP_SERVICE_URL`, `CORS_ALLOWED_ORIGIN` з усіма доменами, три
+   WFP-змінні (`WFP_MERCHANT_ACCOUNT`, `WFP_MERCHANT_DOMAIN`, `WFP_SECRET_KEY`), `WFP_TEST_MODE`
+   не `true`. У логах checkout немає `sandbox defaults in use` і `Missing WFP env vars`.
+3. [ ] Deploy Previews: `WFP_TEST_MODE=true`.
+4. [ ] Реальна оплата на мінімальну суму з живого сайту, на власний email.
+5. [ ] Netlify → Functions → `wfp-callback`: є `Brevo order confirmation email sent`, немає
+   `signature mismatch`.
+6. [ ] Лист прийшов: номер `RAE_…`, товари з конфігураціями, сума й валюта, отримувач коректні.
+   Brevo → Transactional → Logs: `Delivered`. Сторінка WFP показувала назви з матеріалом,
+   кольором і розміром.
+7. [ ] Повторний колбек (кабінет WFP → повторити сповіщення, якщо є) дає
+   `order already processed`, другого листа немає.
+8. [ ] Неуспішна оплата (відхилена картка) дає `WFP payment failed`, листа немає.
+9. [ ] CORS: оплата ініціюється з кожного домену з `CORS_ALLOWED_ORIGIN`.
+10. [ ] Наступного дня в логах `cleanup-orders` є `deleted N expired order records`.

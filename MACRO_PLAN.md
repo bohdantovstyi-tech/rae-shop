@@ -1,5 +1,9 @@
 # Задача для Claude: перенесення архітектури Punkt cart & checkout у проєкт Rae
 
+> **Історичний документ.** Описує початкове перенесення й надалі не оновлюється.
+> Згаданий нижче `PROD_CHECKLIST.md` тепер — [docs/prod-checklist.md](docs/prod-checklist.md),
+> актуальний опис коду — у [docs/](docs/) і [CLAUDE.md](CLAUDE.md).
+
 ## Context
 
 Проєкт **Punkt** (`/Users/admin_1/Desktop/Otse.design/Punkt/punkt cart and checkout`) — це
