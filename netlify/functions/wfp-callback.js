@@ -8,11 +8,14 @@
 
 import { sendOrderConfirmationEmail } from "./utils/brevo.js";
 import { getOrder, getOrderItems, markEmailSent } from "./utils/order-store.js";
+import { getCorsHeaders } from "./utils/cors.js";
+import { maskSensitiveFields, parseCallbackBody } from "./utils/parse-callback-body.js";
 import {
   buildAckBaseString,
   buildCallbackBaseString,
   hmacMd5Hex,
   resolveWfpSecret,
+  safeEqual,
 } from "./utils/wfp-signature.js";
 
 // Дебаг-лог вмикається лише явно через ENV DEBUG_WFP_CALLBACK=1
@@ -20,6 +23,10 @@ const DEBUG = process.env.DEBUG_WFP_CALLBACK === "1";
 
 // Безпечний String
 const s = (v) => (v == null ? "" : String(v));
+
+// Неуспішні фінальні статуси і повернення — окремі логи, щоб їх було видно в Netlify
+const FAILED_STATUSES = ["Declined", "Expired"];
+const REFUND_STATUSES = ["Refunded", "Voided", "RefundInProcessing"];
 
 // WFP інколи присилає productName/productCount/productPrice як масив, інколи як одне значення
 const toArray = (v) => (Array.isArray(v) ? v : v != null && v !== "" ? [v] : []);
@@ -92,77 +99,31 @@ async function handleApprovedPayment(event, data) {
   }
 }
 
-// Надійне читання тіла з підтримкою base64 та "кривих" content-type
-async function readBodyFlexible(event) {
-    let raw = event.body || "";
-    if (event.isBase64Encoded) {
-      try { raw = Buffer.from(raw, "base64").toString("utf8"); } catch (_) {}
-    }
+// Усе, що не Approved з валідним підписом: лише лог, листа немає
+function logNotApprovedPayment(data) {
+  const details = {
+    orderReference: s(data.orderReference),
+    transactionStatus: s(data.transactionStatus),
+    reasonCode: s(data.reasonCode),
+    reason: s(data.reason),
+    amount: s(data.amount),
+    currency: s(data.currency),
+  };
+  const status = details.transactionStatus;
 
-    const headers = event.headers || {};
-    const ct = (headers["content-type"] || headers["Content-Type"] || "").toLowerCase();
-    const trimmed = raw.trim();
-
-    // DEBUG: покажемо CT і початок raw
-    if (DEBUG) {
-      console.log("WFP CT:", ct || "<none>");
-      console.log("WFP RAW:", trimmed.slice(0, 200));
-    }
-
-    // 1) JSON або text/plain з JSON
-    if (ct.includes("application/json") || ct.includes("text/plain")) {
-      try { const o = JSON.parse(trimmed); if (o && typeof o === "object") return o; } catch (_) {}
-    }
-
-    // 2) FORM-URLENCODED
-    if (ct.includes("application/x-www-form-urlencoded")) {
-      // 2a) Евристика: форма, але всередині чистий JSON
-      if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-        try { const o = JSON.parse(trimmed); if (o && typeof o === "object") return o; } catch (_) {}
-      }
-      // 2b) Звичайний розбір форми
-      try {
-        const params = new URLSearchParams(raw);
-        const obj = {};
-        let count = 0;
-        let firstKey = null;
-        for (const [k, v] of params.entries()) {
-          if (count === 0) firstKey = k;
-          obj[k] = v;
-          count++;
-        }
-        // 2c) Евристика: одна пара, ключ схожий на JSON — парсимо ключ
-        if (count === 1 && firstKey && firstKey.trim().startsWith("{")) {
-          try {
-            const decoded = decodeURIComponent(firstKey);
-            const maybe = JSON.parse(decoded);
-            if (maybe && typeof maybe === "object") return maybe;
-          } catch (_) {}
-          try {
-            const maybe2 = JSON.parse(firstKey);
-            if (maybe2 && typeof maybe2 === "object") return maybe2;
-          } catch (_) {}
-        }
-        return obj;
-      } catch (_) {}
-    }
-
-    // 3) Фолбек: спробувати JSON за замовчуванням
-    try { const o = JSON.parse(trimmed); if (o && typeof o === "object") return o; } catch (_) {}
-
-    // 4) Останній шанс — querystring
-    const qs = event.queryStringParameters || {};
-    if (Object.keys(qs).length > 0) return qs;
-
-    return {};
+  if (FAILED_STATUSES.includes(status)) {
+    console.warn("WFP payment failed", details);
+  } else if (REFUND_STATUSES.includes(status)) {
+    console.warn("WFP payment refunded/voided", details);
+  } else {
+    // InProcessing / WaitingAuthComplete / Pending — фінальний статус прийде окремим колбеком
+    console.log("WFP payment intermediate status", details);
   }
+}
 
 export async function handler(event) {
-  const cors = {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers": "Content-Type",
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-  };
+  // Колбек шле сервер WFP, не браузер — allow-list не застосовуємо, лишається "*"
+  const cors = getCorsHeaders(event, { anyOrigin: true });
 
   if (event.httpMethod === "OPTIONS") {
     return { statusCode: 200, headers: cors, body: "" };
@@ -176,14 +137,11 @@ export async function handler(event) {
   }
 
   // 1) Тіло
-  const data = await readBodyFlexible(event);
+  const data = parseCallbackBody(event, { debug: DEBUG });
 
   if (DEBUG) {
     // Лог без чутливих полів
-    const safeLog = { ...data };
-    if (safeLog.cardPan) safeLog.cardPan = "<masked>";
-    if (safeLog.authCode) safeLog.authCode = "<hidden>";
-    console.log("WFP callback raw (safe):", JSON.stringify(safeLog).slice(0, 2000));
+    console.log("WFP callback raw (safe):", JSON.stringify(maskSensitiveFields(data)).slice(0, 2000));
   }
 
   // 2) Секрет — той самий live/test перемикач, що й у checkout.js
@@ -208,7 +166,7 @@ export async function handler(event) {
   let isSignatureValid = false;
   if (SECRET) {
     const calcSig = hmacMd5Hex(buildCallbackBaseString(data), SECRET);
-    isSignatureValid = calcSig === merchantSignature;
+    isSignatureValid = safeEqual(calcSig, merchantSignature);
 
     if (!isSignatureValid) {
       console.warn("WFP callback signature mismatch", {
@@ -236,8 +194,12 @@ export async function handler(event) {
 
   // 6) Approved + валідний підпис → лист Brevo (один раз на замовлення, позначка в Blobs).
   // Збої Brevo/Blobs ACK не блокують — handleApprovedPayment сам ловить помилки
+  // Інші статуси (і Approved з невалідним підписом — mismatch уже залоговано вище)
+  // лише логуються з розбивкою за типом
   if (transactionStatus === "Approved" && isSignatureValid) {
     await handleApprovedPayment(event, data);
+  } else if (isSignatureValid) {
+    logNotApprovedPayment(data);
   }
 
   // 7) Відповідь WFP

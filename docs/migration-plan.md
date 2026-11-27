@@ -114,8 +114,11 @@ Rae-специфіка, зберегти:
    прибрано, ✅ `scripts/replay-callback.js` для перевірки дублів. Лишилось: прогнати скрипт із
    реальними `BREVO_*` (без них лист падає і `sent` не ставиться) і перевірити scheduled functions
    на плані сайту
-4. [ ] **Рефактори без зміни поведінки**: `cors.js`, `parse-callback-body.js`,
-   `timingSafeEqual`, логи статусів, 500 без `err.message`
+4. [ ] **Рефактори без зміни поведінки**: ✅ `cors.js` (+ тести; колбек лишається на `*`),
+   ✅ `parse-callback-body.js` (+ тести), ✅ `timingSafeEqual` (`safeEqual` у `wfp-signature.js`
+   + тести), ✅ логи статусів (Declined/Expired, Refunded/Voided, проміжні), ✅ 500 без
+   `err.message`, ✅ `npm test` зелений. Лишилось: одна sandbox-оплата через тунель без
+   `signature mismatch`
 5. [ ] **Документація**: перенести `docs/` з blueprint і адаптувати, оновити CLAUDE.md,
    злити `PROD_CHECKLIST.md` з `04-prod-checklist.md`
 

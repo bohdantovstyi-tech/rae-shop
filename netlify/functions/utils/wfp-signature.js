@@ -61,6 +61,14 @@ export function buildAckBaseString(orderReference, status, time) {
   return [s(orderReference), s(status), s(time)].join(";");
 }
 
+// Порівняння підписів за сталий час (crypto.timingSafeEqual), щоб час відповіді
+// не підказував, скільки символів підпису збіглося. Різна довжина → false
+export function safeEqual(a, b) {
+  const bufferA = Buffer.from(s(a));
+  const bufferB = Buffer.from(s(b));
+  return bufferA.length === bufferB.length && crypto.timingSafeEqual(bufferA, bufferB);
+}
+
 export function hmacMd5Hex(message, secret) {
   return crypto.createHmac("md5", secret).update(message, "utf8").digest("hex");
 }

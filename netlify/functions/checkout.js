@@ -9,14 +9,10 @@ import { buildPurchaseBaseString, hmacMd5Hex } from "./utils/wfp-signature.js";
 import { resolveWfpConfig } from "./utils/wfp-config.js";
 import { generateOrderReference } from "./utils/order-reference.js";
 import { saveOrderWithUniqueReference } from "./utils/order-store.js";
+import { getCorsHeaders } from "./utils/cors.js";
 
 export async function handler(event) {
-  const allowOrigin = process.env.CORS_ALLOWED_ORIGIN || "*";
-  const cors = {
-    "Access-Control-Allow-Origin": allowOrigin,
-    "Access-Control-Allow-Headers": "Content-Type",
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-  };
+  const cors = getCorsHeaders(event);
   if (event.httpMethod === "OPTIONS") {
     return { statusCode: 200, headers: cors, body: "" };
   }
@@ -248,7 +244,8 @@ export async function handler(event) {
       }),
     };
   } catch (err) {
+    // Деталі помилки — лише в лог; клієнту загальне повідомлення
     console.error("WFP checkout error:", err);
-    return { statusCode: 500, headers: cors, body: JSON.stringify({ error: err.message }) };
+    return { statusCode: 500, headers: cors, body: JSON.stringify({ error: "Checkout failed" }) };
   }
 }
