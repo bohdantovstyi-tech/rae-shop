@@ -101,11 +101,13 @@ rae-shop-codebase/
   (`checkout.js` і `wfp-callback.js`) беруть їх звідти; якщо вони розійдуться за режимом
   чи секретом — підпис на checkout і перевірка на callback не зійдуться
 - Креденшли пісочниці WFP (`test_merch_n1` / `www.market.ua` / тестовий ключ) **зашиті
-  в `wfp-config.js` і закомічені навмисно** — це публічні значення з доки WFP. Завдяки
-  їм тестове середовище працює без жодної env-змінної. Реальні клієнтські токени
-  (WFP live + Brevo) задаються **тільки** в Netlify UI і перебивають дефолти.
-  Режим визначається так: `WFP_TEST_MODE=true` → пісочниця, `=false` → live,
-  змінної немає → live за наявності `WFP_SECRET_KEY`, інакше пісочниця
+  в `wfp-config.js` і закомічені навмисно** — це публічні значення з доки WFP. Вони
+  підставляються **лише при `WFP_TEST_MODE=true`**, тоді інші WFP-змінні можна не задавати.
+  Будь-яке інше значення або відсутність змінної означає live: `WFP_MERCHANT_ACCOUNT`,
+  `WFP_MERCHANT_DOMAIN` і `WFP_SECRET_KEY` обов'язкові. Якщо якоїсь бракує, checkout повертає 500
+  `"Checkout failed"`, а назву змінної пише в `console.error`. Локально (`.env`) і на
+  draft-деплоях `WFP_TEST_MODE=true` треба ставити явно. Реальні клієнтські токени
+  (WFP live + Brevo) задаються **тільки** в Netlify UI
 - `serviceUrl` і `returnUrl` підставляє **бекенд** з env (`WFP_SERVICE_URL`, `WFP_RETURN_URL`),
   а не клієнт: env має пріоритет, щоб клієнт не міг перенаправити callback на свій сервер.
   Ці поля **не входять** у рядок підпису WFP Purchase
@@ -178,12 +180,6 @@ non_production`), тож із Webflow вони не підвантажаться
   узгодженість payload, серверного джерела правди по цінах немає. Деталі й варіант
   рішення — [`PROD_CHECKLIST.md`](./PROD_CHECKLIST.md), розділ 5.
   **Обов'язково закрити перед продом з реальними платежами**
-- [ ] **Доступ до Netlify-сайту `rae-shop`** — залогінений акаунт `netlify-cli`
-  (`hello@htotse.com`, команда «Hto tse?») цього сайту не бачить, хоча локальний
-  `.netlify/state.json` на нього прив'язаний. Через це `netlify dev --live` не
-  запускається (`Failed retrieving addons for site ...: Not Found`), тунелю немає, і
-  наскрізний тест callback від WayForPay локально неможливий. Локально працює лише
-  `netlify dev --offline`. Потрібен логін в акаунт-власник сайту
 - [ ] **Точний домен Webflow-сайту Rae** для `WFP_MERCHANT_DOMAIN` і `CORS_ALLOWED_ORIGIN`
   (у порожньому кошику `public/app.js` посилається на `https://rae-otsedesign.webflow.io`,
   але як фінальний домен це не підтверджено)

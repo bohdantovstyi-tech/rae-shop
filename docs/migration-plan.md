@@ -26,6 +26,8 @@
   і слати їх ще якийсь час. Без 400, просто перезаписувати серверними значеннями
 - [ ] **serviceUrl/returnUrl**: прибрати fallback `|| wfp.serviceUrl` / `|| wfp.returnUrl`,
   брати лише з env
+  - [ ] Додати `WFP_SERVICE_URL` у live-перевірку (`findMissingWfpVars` у `utils/wfp-config.js`):
+    без нього WFP не надішле колбек і лист не піде. У live відсутність → 500 + `console.error`
 - [ ] **Серверна перевірка цін** (блокер проду, `PROD_CHECKLIST.md` розділ 5): ціна залежить
   від конфігурації (колір, матеріал, висота, радіус), а `composeProductName` склеює її в рядок.
   Потрібен серверний прайс (товар + конфігурація → ціна); фронт має слати структуровані
@@ -82,27 +84,26 @@ Rae-специфіка, зберегти:
 - [x] `scripts/dev.sh` → `netlify dev --live`
 
 Розбіжності:
-- [ ] **Sandbox-дефолти лише при `WFP_TEST_MODE=true`.** Зараз відсутність змінної
+- [x] **Sandbox-дефолти лише при `WFP_TEST_MODE=true`.** Зараз відсутність змінної
   = пісочниця, якщо немає `WFP_SECRET_KEY`. Має бути так: не `true` → live; у live відсутня
   будь-яка WFP-змінна → 500 `"Checkout failed"` і `console.error` з назвою змінної.
   Оновити `isTestMode` + тести `wfp-config.test.js`, коментарі в `.env.example` і CLAUDE.md.
   Наслідок: на draft-деплоях і локально треба явно ставити `WFP_TEST_MODE=true`
-- [ ] **`NETLIFY_LIVE_SUBDOMAIN`** для стабільного URL тунелю (зараз випадковий щоразу і
-  `WFP_SERVICE_URL` доводиться міняти): додати в `.env.example` і `scripts/dev.sh`
 - [ ] Перевірити, що Blobs працюють локально під `netlify dev` (потрібен лінк сайту)
-- [ ] Блокер: акаунт netlify-cli не бачить `rae-shop`, тому `--live` і Blobs локально
+- [x] Блокер: акаунт netlify-cli не бачить `rae-shop`, тому `--live` і Blobs локально
   не працюють, поки не перемкнутись на акаунт-власник (`netlify switch`)
 - [ ] Звірити `.env.example` зі starter; задокументувати відмінності Rae
   (відсутність `CHECKOUT_ENDPOINT`, sandbox-креденшли в репо)
 
 ## Порядок виконання
 
-0. [ ] **Доступ до `rae-shop` у netlify-cli** (блокер для тунелю й Blobs локально)
-1. [ ] **Env і тунель**: `NETLIFY_LIVE_SUBDOMAIN`; sandbox-дефолти лише при
-   `WFP_TEST_MODE=true`, у live відсутня змінна → 500 + лог
+0. [✅] **Доступ до `rae-shop` у netlify-cli** (блокер для тунелю й Blobs локально)
+1. [✅] **Env і тунель**: sandbox-дефолти лише при `WFP_TEST_MODE=true`, у live відсутня
+   змінна → 500 + лог. Тунель стабільний без додаткових змінних (CLI зберігає slug у
+   `.netlify/state.json`)
 2. [ ] **WFP на сервері**: apiVersion 2, серверний orderReference (8 цифр, без `RAE`),
-   ігнорувати клієнтські orderReference/apiVersion/serviceUrl, правки фронту; sandbox-колбек
-   з `DEBUG_WFP_CALLBACK=1` і звірка полів
+   ігнорувати клієнтські orderReference/apiVersion/serviceUrl, `WFP_SERVICE_URL` у
+   live-перевірку, правки фронту; sandbox-колбек з `DEBUG_WFP_CALLBACK=1` і звірка полів
 3. [ ] **Blobs і один лист** (встановити `@netlify/blobs@^11.1.7` як dependency): order-store, перевірка
    `sent`, cleanup-orders; прибрати Make-вебхук
 4. [ ] **Рефактори без зміни поведінки**: `cors.js`, `parse-callback-body.js`,

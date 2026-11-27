@@ -120,8 +120,10 @@ export async function handler(event) {
   // 2) Секрет — той самий live/test перемикач, що й у checkout.js
   const SECRET = resolveWfpSecret();
 
+  // У тестовому режимі секрет завжди є (sandbox-дефолт), тож сюди потрапляємо лише в live.
+  // ACK усе одно повертаємо нижче — підпис просто не зійдеться.
   if (!SECRET) {
-    console.error("Missing WFP secret env var");
+    console.error("[wfp-callback] Missing WFP env var (live mode): WFP_SECRET_KEY");
   }
 
   // 3) Дістаємо поля

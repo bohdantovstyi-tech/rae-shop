@@ -32,27 +32,26 @@ export async function handler(event) {
       };
     }
 
-    // ---- серверні значення мерчанта: env, з fallback на sandbox у тестовому режимі.
+    // ---- серверні значення мерчанта: env, з fallback на sandbox лише при WFP_TEST_MODE=true.
     // Той самий wfp-config, що й у wfp-callback.js — інакше підписи розійдуться.
     const {
       merchantAccount: MERCHANT_ACCOUNT,
       merchantDomain: MERCHANT_DOMAIN,
       secretKey: SECRET,
       usingSandboxDefaults,
+      missingVars,
     } = resolveWfpConfig();
 
-    if (!MERCHANT_ACCOUNT || !MERCHANT_DOMAIN || !SECRET) {
-      return {
-        statusCode: 500,
-        headers: cors,
-        body: JSON.stringify({ error: "Missing env vars: WFP_MERCHANT_ACCOUNT / WFP_MERCHANT_DOMAIN / WFP_SECRET_KEY (or WFP_TEST_SECRET_KEY)" })
-      };
+    // Назви змінних — лише в лог; клієнту загальна помилка без деталей конфігурації
+    if (missingVars.length > 0) {
+      console.error(`[checkout] Missing WFP env vars (live mode): ${missingVars.join(", ")}`);
+      return { statusCode: 500, headers: cors, body: JSON.stringify({ error: "Checkout failed" }) };
     }
 
-    // Гучний слід у логах: якщо це побачити на проді — env-змінні не доїхали
-    // в Netlify, і платежі йдуть через пісочницю замість реального мерчанта.
+    // Слід у логах: сюди потрапляємо лише при WFP_TEST_MODE=true без власного
+    // тестового ключа. Якщо це видно на проді — там виставлено тестовий режим.
     if (usingSandboxDefaults) {
-      console.warn("[checkout] WayForPay sandbox defaults in use — no WFP_SECRET_KEY configured");
+      console.warn("[checkout] WayForPay sandbox defaults in use (WFP_TEST_MODE=true)");
     }
 
     // ---- Мінімальна валідація payload (окрім merchant-полів, які ми перезапишемо)
