@@ -5,8 +5,8 @@ window.Webflow ||= [];
 window.Webflow.push(() => {
   const ENABLE_AUTO_REDIRECT = true;
 
-  // WayForPay. merchantAccount/merchantDomain/секрет живуть лише на бекенді —
-  // тут їх немає й бути не повинно.
+  // WayForPay. merchant-поля, секрет, orderReference, apiVersion і serviceUrl/returnUrl
+  // визначає лише бекенд — тут їх немає й бути не повинно.
   // TODO: валюта не підтверджена. Sandbox приймає UAH/USD/EUR на етапі створення
   // платіжного URL, тож питання вирішує лише кабінет реального мерчанта Rae.
   // Якщо там увімкнено тільки UAH — змінити тут і звузити ALLOWED_CURRENCIES
@@ -361,26 +361,19 @@ window.Webflow.push(() => {
     return { productName, productPrice, productCount };
   }
 
-  function makeOrderReference(prefix = "RAE") {
-    return `${prefix}_${Date.now()}`;
-  }
-
   function unixSeconds(date = new Date()) {
     return Math.floor(date.getTime() / 1000);
   }
 
+  // Payload для checkout-функції. БЕЗ merchant-полів, підпису, orderReference, apiVersion,
+  // serviceUrl і returnUrl — усе це додає бекенд (env / генерація на сервері)
   function buildWfpPayload(cart) {
     const { productName, productPrice, productCount } = mapCartToWfpArrays(cart);
     const total = cart.reduce((sum, item) => sum + item.price * item.cnt, 0);
 
     const wfp = {
-      merchantAuthType: "SimpleSignature",
-      merchantTransactionType: "AUTO",
-      merchantTransactionSecureType: "AUTO",
-      apiVersion: "1",
       language: "EN",
 
-      orderReference: makeOrderReference("RAE"),
       orderDate: unixSeconds(),
       amount: toMoney(total),
       currency: WFP_CURRENCY,

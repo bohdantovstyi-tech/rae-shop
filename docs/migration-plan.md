@@ -15,27 +15,31 @@
 - [x] Колбек завжди повертає ACK, навіть при mismatch підпису
 
 Розбіжності:
-- [ ] **apiVersion**: зараз `wfp.apiVersion || "1"` у `checkout.js`, фронт шле `"1"`
+- [x] **apiVersion**: зараз `wfp.apiVersion || "1"` у `checkout.js`, фронт шле `"1"`
   (`public/app.js:380`). Сервер завжди ставить `"2"`
-- [ ] **orderReference на сервері**: зараз генерує фронт (`makeOrderReference("RAE")`,
+- [x] **orderReference на сервері**: зараз генерує фронт (`makeOrderReference("RAE")`,
   `public/app.js:364`, використовується лише в payload на `:383`). Генерувати в
   `utils/order-reference.js`. Прибрати з required
-  - [x] **Рішення прийнято:** формат — просто 8 цифр, як у starter, без префікса `RAE`
-- [ ] **Ігнорувати, а не відхиляти** клієнтські `orderReference` / `apiVersion` /
+  - [x] **Рішення прийнято (переглянуто на етапі 2):** формат `RAE_` + 8 цифр
+    (роздільник `_`, як у колишньому `makeOrderReference`). Перевірка на збіг — з Blobs, етап 3
+- [x] **Ігнорувати, а не відхиляти** клієнтські `orderReference` / `apiVersion` /
   `serviceUrl` / `returnUrl` / merchant-поля: старий `app.js` може лишатися в кеші браузера
   і слати їх ще якийсь час. Без 400, просто перезаписувати серверними значеннями
-- [ ] **serviceUrl/returnUrl**: прибрати fallback `|| wfp.serviceUrl` / `|| wfp.returnUrl`,
+- [x] **serviceUrl/returnUrl**: прибрати fallback `|| wfp.serviceUrl` / `|| wfp.returnUrl`,
   брати лише з env
-  - [ ] Додати `WFP_SERVICE_URL` у live-перевірку (`findMissingWfpVars` у `utils/wfp-config.js`):
-    без нього WFP не надішле колбек і лист не піде. У live відсутність → 500 + `console.error`
+  - [x] Додати `WFP_SERVICE_URL` у live-перевірку (`findMissingWfpVars` у `utils/wfp-config.js`):
+    без нього WFP не надішле колбек і лист не піде. У live відсутність → 500 + `console.error`,
+    у тест-режимі лише `console.warn`
 - [ ] **Серверна перевірка цін** (блокер проду, `PROD_CHECKLIST.md` розділ 5): ціна залежить
   від конфігурації (колір, матеріал, висота, радіус), а `composeProductName` склеює її в рядок.
   Потрібен серверний прайс (товар + конфігурація → ціна); фронт має слати структуровані
   позиції (`rawName` + опції + `cnt`), а `productName`/`productPrice` збирати на бекенді.
   Звідки брати прайс (JSON у репо, Webflow CMS API) — вирішити з клієнтом
 - [ ] Звірити `passthrough`-поля (regular*, delivery*) з потребами Rae, звузити
-- [ ] Фронт (`public/app.js`): перестати слати merchant-поля, orderReference, apiVersion;
-  звірити з `starter/src/frontend/utils/wfp.js` (без import, логіку копіювати в IIFE)
+- [x] Фронт (`public/app.js`): перестати слати merchant-поля, orderReference, apiVersion;
+  звірити з `starter/src/frontend/utils/wfp.js` (без import, логіку копіювати в IIFE).
+  Свідомі відмінності Rae від starter: `language: "EN"`, `WFP_CURRENCY = "USD"`,
+  `deliveryList` з `other`, `composeProductName` у назві товару
 - [ ] Після переходу на apiVersion 2: sandbox-оплата з `DEBUG_WFP_CALLBACK=1`, зберегти
   тіло колбеку, звірити поля (доставка, ім'я отримувача, email, телефон) з тим, що читає
   `wfp-callback.js` і що потрібно шаблону Brevo
@@ -101,9 +105,10 @@ Rae-специфіка, зберегти:
 1. [✅] **Env і тунель**: sandbox-дефолти лише при `WFP_TEST_MODE=true`, у live відсутня
    змінна → 500 + лог. Тунель стабільний без додаткових змінних (CLI зберігає slug у
    `.netlify/state.json`)
-2. [ ] **WFP на сервері**: apiVersion 2, серверний orderReference (8 цифр, без `RAE`),
-   ігнорувати клієнтські orderReference/apiVersion/serviceUrl, `WFP_SERVICE_URL` у
-   live-перевірку, правки фронту; sandbox-колбек з `DEBUG_WFP_CALLBACK=1` і звірка полів
+2. [ ] **WFP на сервері**: ✅ apiVersion 2, ✅ серверний orderReference (`RAE_` + 8 цифр),
+   ✅ ігнорувати клієнтські orderReference/apiVersion/serviceUrl/returnUrl/merchant-поля,
+   ✅ `WFP_SERVICE_URL` у live-перевірку, ✅ правки фронту. Лишилось: sandbox-колбек з
+   `DEBUG_WFP_CALLBACK=1` і звірка полів (потрібна ручна оплата через тунель)
 3. [ ] **Blobs і один лист** (встановити `@netlify/blobs@^11.1.7` як dependency): order-store, перевірка
    `sent`, cleanup-orders; прибрати Make-вебхук
 4. [ ] **Рефактори без зміни поведінки**: `cors.js`, `parse-callback-body.js`,

@@ -49,14 +49,22 @@ export function resolveMerchant(env = process.env) {
   };
 }
 
+// Змінні, без яких live-checkout не працює. WFP_SERVICE_URL теж тут: без нього WFP
+// не надішле колбек, а отже не буде ні підтвердження оплати, ні листа.
+export const LIVE_REQUIRED_WFP_VARS = [
+  "WFP_MERCHANT_ACCOUNT",
+  "WFP_MERCHANT_DOMAIN",
+  "WFP_SECRET_KEY",
+  "WFP_SERVICE_URL",
+];
+
 // Назви env-змінних, без яких поточний режим не може працювати.
-// У тестовому режимі все закривають sandbox-дефолти, тож список порожній.
-// checkout.js потребує всіх трьох, wfp-callback.js — лише секрету.
+// У тестовому режимі мерчанта й секрет закривають sandbox-дефолти, а відсутній
+// WFP_SERVICE_URL checkout.js лише попереджає (warn), тож список порожній.
+// wfp-callback.js цим не користується — йому потрібен лише секрет.
 export function findMissingWfpVars(env = process.env) {
   if (isTestMode(env)) return [];
-  return ["WFP_MERCHANT_ACCOUNT", "WFP_MERCHANT_DOMAIN", "WFP_SECRET_KEY"].filter(
-    (name) => !env[name]
-  );
+  return LIVE_REQUIRED_WFP_VARS.filter((name) => !env[name]);
 }
 
 // Зведена конфігурація + прапорець, чи спрацював fallback на пісочницю

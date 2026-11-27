@@ -8,6 +8,12 @@
 
 ## 0. Блокери, які треба зняти першими
 
+- [ ] **Серверна перевірка цін — блокер проду з реальними платежами.** Зараз ціна приходить
+  з браузера (localStorage), і `validate-wfp.js` звіряє лише `amount == Σ price × count`.
+  Підмінена ціна підмінює й суму, тож перевірка проходить. Потрібен серверний прайс
+  (товар + конфігурація: колір, матеріал, висота, радіус → ціна) і збирання
+  `productName`/`productPrice` на бекенді. Деталі — розділ 5 і `docs/migration-plan.md`.
+
 - [ ] **Доступ до Netlify-сайту `rae-shop`.** Локально репозиторій прив'язаний до сайту
   `fc857cd2-c4ee-42c1-97e8-bb97272e9d71` (`rae-shop`, `https://rae-shop.netlify.app`), але
   залогінений у `netlify-cli` акаунт (`hello@htotse.com`, команда «Hto tse?») цього сайту
@@ -45,6 +51,7 @@
 - [ ] `WFP_TEST_MODE=false` — інакше прод підписуватиме sandbox-ключем
 - [ ] `WFP_TEST_SECRET_KEY` — лишити для майбутніх sandbox-тестів або прибрати
 - [ ] `WFP_SERVICE_URL` = `https://rae-shop.netlify.app/.netlify/functions/wfp-callback`
+      (обов'язковий у live: без нього checkout повертає 500)
 - [ ] `WFP_RETURN_URL` — сторінка «дякуємо» на Webflow-сайті Rae
 - [ ] `CORS_ALLOWED_ORIGIN` — реальний Webflow-домен Rae замість `*`
 - [ ] `BREVO_API_KEY`, `BREVO_ORDER_CONFIRMATION_TEMPLATE_ID`, `BREVO_SENDER_EMAIL`,

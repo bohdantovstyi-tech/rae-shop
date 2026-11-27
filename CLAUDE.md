@@ -60,16 +60,18 @@ rae-shop-codebase/
 │   └── index.html
 ├── netlify/
 │   └── functions/
-│       ├── checkout.js       # Purchase: HMAC-підпис, offline-запит з fallback на form POST
+│       ├── checkout.js       # Purchase: orderReference, HMAC-підпис, offline-запит з fallback на form POST
 │       ├── wfp-callback.js   # serviceUrl webhook: перевірка підпису, ACK, Brevo-лист
 │       └── utils/
 │           ├── validate-wfp.js       # валідація payload перед підписом
 │           ├── wfp-signature.js      # базові рядки WFP + HMAC
 │           ├── wfp-config.js         # мерчант/секрет/режим + sandbox-дефолти
+│           ├── order-reference.js    # серверний номер замовлення RAE_<8 цифр>
 │           ├── brevo.js              # Brevo Transactional Email API клієнт
 │           ├── validate-wfp.test.js
 │           ├── wfp-signature.test.js
 │           ├── wfp-config.test.js
+│           ├── order-reference.test.js
 │           └── brevo.test.js
 └── test/
     └── local-preview.html    # HTML-харнес для локального тестування без Webflow
@@ -104,13 +106,16 @@ rae-shop-codebase/
   в `wfp-config.js` і закомічені навмисно** — це публічні значення з доки WFP. Вони
   підставляються **лише при `WFP_TEST_MODE=true`**, тоді інші WFP-змінні можна не задавати.
   Будь-яке інше значення або відсутність змінної означає live: `WFP_MERCHANT_ACCOUNT`,
-  `WFP_MERCHANT_DOMAIN` і `WFP_SECRET_KEY` обов'язкові. Якщо якоїсь бракує, checkout повертає 500
+  `WFP_MERCHANT_DOMAIN`, `WFP_SECRET_KEY` і `WFP_SERVICE_URL` обов'язкові. Якщо якоїсь бракує, checkout повертає 500
   `"Checkout failed"`, а назву змінної пише в `console.error`. Локально (`.env`) і на
   draft-деплоях `WFP_TEST_MODE=true` треба ставити явно. Реальні клієнтські токени
   (WFP live + Brevo) задаються **тільки** в Netlify UI
-- `serviceUrl` і `returnUrl` підставляє **бекенд** з env (`WFP_SERVICE_URL`, `WFP_RETURN_URL`),
-  а не клієнт: env має пріоритет, щоб клієнт не міг перенаправити callback на свій сервер.
-  Ці поля **не входять** у рядок підпису WFP Purchase
+- `serviceUrl` і `returnUrl` беруться **лише** з env (`WFP_SERVICE_URL`, `WFP_RETURN_URL`),
+  щоб клієнт не міг перенаправити callback на свій сервер. Ці поля **не входять** у рядок
+  підпису WFP Purchase. У тестовому режимі відсутній `WFP_SERVICE_URL` дає лише `console.warn`
+- `orderReference` (`RAE_` + 8 цифр, `utils/order-reference.js`), `apiVersion: "2"` і
+  merchant-поля визначає **лише сервер**. Клієнтські значення цих полів checkout мовчки
+  ігнорує, без 400: старий `app.js` може ще лишатися в кеші браузера
 - `wfp-callback.js` опційно форвардить нормалізований payload у зовнішню автоматизацію
   (напр. Make.com) — вимкнено за замовчуванням, активується лише якщо задано `MAKE_WEBHOOK_URL`
 - Відправка email через Brevo після успішної оплати (`success && isSignatureValid`);

@@ -12,6 +12,7 @@ const LIVE_ENV = {
   WFP_MERCHANT_ACCOUNT: "rae_prod",
   WFP_MERCHANT_DOMAIN: "rae.example",
   WFP_SECRET_KEY: "live-key",
+  WFP_SERVICE_URL: "https://rae.example/.netlify/functions/wfp-callback",
 };
 
 describe("isTestMode", () => {
@@ -88,12 +89,18 @@ describe("resolveMerchant", () => {
 });
 
 describe("findMissingWfpVars", () => {
-  it("на порожньому env (live) називає всі три змінні", () => {
+  it("на порожньому env (live) називає всі обов'язкові змінні", () => {
     expect(findMissingWfpVars({})).toEqual([
       "WFP_MERCHANT_ACCOUNT",
       "WFP_MERCHANT_DOMAIN",
       "WFP_SECRET_KEY",
+      "WFP_SERVICE_URL",
     ]);
+  });
+
+  it("у live без WFP_SERVICE_URL називає саме його", () => {
+    const { WFP_SERVICE_URL, ...env } = LIVE_ENV;
+    expect(findMissingWfpVars(env)).toEqual(["WFP_SERVICE_URL"]);
   });
 
   it("у live називає лише відсутню змінну", () => {
@@ -133,7 +140,12 @@ describe("resolveWfpConfig", () => {
       merchantDomain: undefined,
       secretKey: undefined,
       usingSandboxDefaults: false,
-      missingVars: ["WFP_MERCHANT_ACCOUNT", "WFP_MERCHANT_DOMAIN", "WFP_SECRET_KEY"],
+      missingVars: [
+        "WFP_MERCHANT_ACCOUNT",
+        "WFP_MERCHANT_DOMAIN",
+        "WFP_SECRET_KEY",
+        "WFP_SERVICE_URL",
+      ],
     });
   });
 

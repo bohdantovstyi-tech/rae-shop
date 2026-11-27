@@ -1,10 +1,13 @@
 // Netlify Function: WayForPay Purchase (offline-first — fallback to form POST)
-// Важливо: merchantAccount / merchantDomainName / secret приходять лише з бекенду
-// (env або sandbox-дефолти з wfp-config.js), ніколи з клієнтського payload!
+// Важливо: merchantAccount / merchantDomainName / secret / orderReference / apiVersion /
+// serviceUrl / returnUrl визначає лише бекенд (env, sandbox-дефолти з wfp-config.js
+// або генерація тут). Клієнтські значення цих полів мовчки ігноруються, без 400:
+// старий app.js може ще якийсь час лишатися в кеші браузера й слати їх.
 
 import { validateWfpPayload } from "./utils/validate-wfp.js";
 import { buildPurchaseBaseString, hmacMd5Hex } from "./utils/wfp-signature.js";
 import { resolveWfpConfig } from "./utils/wfp-config.js";
+import { generateOrderReference } from "./utils/order-reference.js";
 
 export async function handler(event) {
   const allowOrigin = process.env.CORS_ALLOWED_ORIGIN || "*";
@@ -54,9 +57,17 @@ export async function handler(event) {
       console.warn("[checkout] WayForPay sandbox defaults in use (WFP_TEST_MODE=true)");
     }
 
+    // serviceUrl / returnUrl — лише з env, щоб клієнт не міг перенаправити колбек на свій
+    // сервер. У live відсутній WFP_SERVICE_URL уже відсічено вище (missingVars → 500);
+    // у тестовому режимі оплату не блокуємо, лише попереджаємо.
+    const serviceUrl = process.env.WFP_SERVICE_URL || "";
+    const returnUrl = process.env.WFP_RETURN_URL || "";
+    if (!serviceUrl) {
+      console.warn("[checkout] WFP_SERVICE_URL is not set — WFP callback (and Brevo email) will not fire");
+    }
+
     // ---- Мінімальна валідація payload (окрім merchant-полів, які ми перезапишемо)
     const required = [
-      "orderReference",
       "orderDate",
       "amount",
       "currency",
@@ -93,19 +104,26 @@ export async function handler(event) {
       };
     }
 
-    // ---- Серверний baseline полів (перезаписуємо потенційно клієнтські значення)
+    // ---- Номер замовлення генерує сервер (клієнтський wfp.orderReference ігнорується).
+    // Перевірки на збіг поки немає — з'явиться з Netlify Blobs (етап 3)
+    const orderReference = generateOrderReference();
+
+    // ---- Серверний baseline полів. merchant-поля й apiVersion — лише серверні,
+    // клієнтські значення не читаємо
     const baseFields = {
       merchantAccount: MERCHANT_ACCOUNT,
-      merchantAuthType: wfp.merchantAuthType || "SimpleSignature",
+      merchantAuthType: "SimpleSignature",
       merchantDomainName: MERCHANT_DOMAIN,
-      merchantTransactionType: wfp.merchantTransactionType || "AUTO",
-      merchantTransactionSecureType: wfp.merchantTransactionSecureType || "AUTO",
-      apiVersion: wfp.apiVersion || "1",
+      merchantTransactionType: "AUTO",
+      merchantTransactionSecureType: "AUTO",
+      // apiVersion 2: колбек містить deliveryName/deliveryPhone/deliveryAddress, clientName, products
+      apiVersion: "2",
       language: wfp.language || "EN",
       defaultPaymentSystem: wfp.defaultPaymentSystem || "card",
 
+      orderReference,
+
       // Обов'язкові з клієнта
-      orderReference: String(wfp.orderReference),
       orderDate: String(wfp.orderDate), // UNIX seconds
       amount: String(wfp.amount),       // "N.NN"
       currency: String(wfp.currency),   // "UAH" | "USD" | "EUR", якщо ввімкнено в кабінеті
@@ -151,12 +169,9 @@ export async function handler(event) {
       if (wfp[k] != null && wfp[k] !== "") optionalFields[k] = String(wfp[k]);
     }
 
-    // ---- serviceUrl / returnUrl: env має пріоритет над клієнтом.
-    // Клієнт не повинен мати змоги перенаправити callback про оплату на свій сервер.
-    const serviceUrl = process.env.WFP_SERVICE_URL || wfp.serviceUrl || "";
-    const returnUrl  = process.env.WFP_RETURN_URL  || wfp.returnUrl  || "";
-    if (serviceUrl) optionalFields.serviceUrl = String(serviceUrl);
-    if (returnUrl) optionalFields.returnUrl = String(returnUrl);
+    // ---- serviceUrl / returnUrl — визначені вище лише з env
+    if (serviceUrl) optionalFields.serviceUrl = serviceUrl;
+    if (returnUrl) optionalFields.returnUrl = returnUrl;
 
     // ---- Фінальний payload для запиту
     const payload = {
@@ -194,6 +209,7 @@ export async function handler(event) {
           success: true,
           provider: "wayforpay",
           mode: "offline",
+          orderReference,
           payUrl: offlineJson.url,
         }),
       };
@@ -215,6 +231,7 @@ export async function handler(event) {
         success: true,
         provider: "wayforpay",
         mode: "form",
+        orderReference,
         wfp: {
           actionUrl: "https://secure.wayforpay.com/pay",
           fields: fieldsForForm,
