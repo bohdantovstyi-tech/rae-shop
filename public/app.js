@@ -1,20 +1,198 @@
 // cart script for webflow + wayforpay (Purchase)
+//
+// Увесь файл — одна IIFE: глобальних функцій немає. Назовні виставляється лише
+// window.RaeCartUtils (чисті функції й константи) — його імпортує test/app-utils.test.js.
+// DOM-логіка живе в Webflow.push(...): у тесті window.Webflow — звичайний масив,
+// тож колбек лише стає в чергу й не виконується.
+(function () {
 "use strict";
 
+// ==============================
+// КОНСТАНТИ
+// ==============================
+// WayForPay. merchant-поля, секрет, orderReference, apiVersion і serviceUrl/returnUrl
+// визначає лише бекенд — тут їх немає й бути не повинно.
+// TODO: валюта не підтверджена. Sandbox приймає UAH/USD/EUR на етапі створення
+// платіжного URL, тож питання вирішує лише кабінет реального мерчанта Rae.
+// Якщо там увімкнено тільки UAH — змінити тут і звузити ALLOWED_CURRENCIES
+// у netlify/functions/utils/validate-wfp.js.
+const WFP_CURRENCY = "USD";
+const WFP_DEFAULT_PSP = "card";
+const WFP_PAYMENT_SYSTEMS = "card;googlePay;applePay";
+const WFP_DELIVERY_LIST = "nova;nova_pl;other";
+
+const CART_STORAGE_KEY = "cart";
+const CART_TTL_MS = 3 * 24 * 60 * 60 * 1000; // 3 дні
+
+// Таймаут однієї спроби checkout-запиту. З 2 повторами й паузами 0.8 + 1.6 с покупець
+// у найгіршому випадку чекає ~32 с, після чого бачить повідомлення про помилку.
+const CHECKOUT_TIMEOUT_MS = 10000;
+const CHECKOUT_RETRIES = 2;
+const CHECKOUT_RETRY_BASE_DELAY_MS = 800;
+
+// ==============================
+// ЧИСТІ ФУНКЦІЇ (покриті test/app-utils.test.js)
+// ==============================
+
+// Ціна з data-price: лишаємо цифри й крапку, округлюємо до центів.
+// "1250" -> 1250, "1250.50" -> 1250.5, "$1,250.00" -> 1250. Невалідна або <= 0 -> NaN.
+function parsePrice(rawPrice) {
+  const cleaned = String(rawPrice ?? "").replace(/[^\d.]/g, "");
+  if (!/^\d+(\.\d+)?$/.test(cleaned)) return NaN;
+  const price = Math.round(parseFloat(cleaned) * 100) / 100;
+  return price > 0 ? price : NaN;
+}
+
+function toMoney(value) {
+  // 100 -> "100.00", 547.3 -> "547.30"
+  const n = Number(value || 0);
+  return n.toFixed(2);
+}
+
+// Сума кошика, округлена до центів (щоб не тягнути артефакти float у UI)
+function cartTotal(cart) {
+  const total = cart.reduce((sum, item) => sum + item.price * item.cnt, 0);
+  return Math.round(total * 100) / 100;
+}
+
+function composeProductName(item) {
+  const size = item.height && item.radius ? `${item.height}x${item.radius} CM` : "";
+  const parts = [item.name, item.material, item.color, size].filter(Boolean);
+  // WFP має ліміт довжини назви товару — підстраховуємось обрізанням
+  return parts.join(", ").slice(0, 255);
+}
+
+function mapCartToWfpArrays(cart) {
+  // однаковий порядок для всіх масивів — критично для підпису
+  const productName = [];
+  const productPrice = [];
+  const productCount = [];
+
+  cart.forEach((item) => {
+    productName.push(composeProductName(item));
+    productPrice.push(toMoney(item.price));
+    productCount.push(String(item.cnt));
+  });
+
+  return { productName, productPrice, productCount };
+}
+
+function unixSeconds(date = new Date()) {
+  return Math.floor(date.getTime() / 1000);
+}
+
+// Payload для checkout-функції. БЕЗ merchant-полів, підпису, orderReference, apiVersion,
+// serviceUrl і returnUrl — усе це додає бекенд (env / генерація на сервері)
+function buildWfpPayload(cart) {
+  const { productName, productPrice, productCount } = mapCartToWfpArrays(cart);
+
+  return {
+    language: "EN",
+
+    orderDate: unixSeconds(),
+    amount: toMoney(cartTotal(cart)),
+    currency: WFP_CURRENCY,
+
+    productName,
+    productPrice,
+    productCount,
+
+    defaultPaymentSystem: WFP_DEFAULT_PSP,
+    paymentSystems: WFP_PAYMENT_SYSTEMS,
+    deliveryList: WFP_DELIVERY_LIST,
+  };
+}
+
+// Кошик у localStorage (TTL 3 дні)
+function setCartWithExpiry(cart) {
+  const data = { items: cart, savedAt: Date.now() };
+  localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(data));
+}
+
+function getCartWithExpiry() {
+  const dataStr = localStorage.getItem(CART_STORAGE_KEY);
+  if (!dataStr) return [];
+  try {
+    const data = JSON.parse(dataStr);
+    if (!data.savedAt || Date.now() - data.savedAt > CART_TTL_MS) {
+      localStorage.removeItem(CART_STORAGE_KEY);
+      return [];
+    }
+    return data.items || [];
+  } catch (e) {
+    console.error("Помилка читання кошика:", e);
+    localStorage.removeItem(CART_STORAGE_KEY);
+    return [];
+  }
+}
+
+// fetch з повторами (пауза росте вдвічі) і таймаутом на кожну спробу.
+// 4xx НЕ повторюються — це помилка запиту, повтор дасть той самий результат.
+// Таймаут (abort) вважається тимчасовим збоєм і повторюється.
+async function fetchWithRetry(
+  url,
+  options = {},
+  {
+    retries = CHECKOUT_RETRIES,
+    baseDelayMs = CHECKOUT_RETRY_BASE_DELAY_MS,
+    timeoutMs = CHECKOUT_TIMEOUT_MS,
+  } = {}
+) {
+  let lastError;
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      // власний signal з options не перетираємо
+      const res = await fetch(url, { signal: controller.signal, ...options });
+      if (res.ok || (res.status >= 400 && res.status < 500)) {
+        return res;
+      }
+      lastError = new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      lastError = err;
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    if (attempt < retries) {
+      const delay = baseDelayMs * 2 ** attempt;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+
+  throw lastError;
+}
+
+window.RaeCartUtils = Object.freeze({
+  WFP_CURRENCY,
+  WFP_DEFAULT_PSP,
+  WFP_PAYMENT_SYSTEMS,
+  WFP_DELIVERY_LIST,
+  CART_STORAGE_KEY,
+  CART_TTL_MS,
+  CHECKOUT_TIMEOUT_MS,
+  CHECKOUT_RETRIES,
+  CHECKOUT_RETRY_BASE_DELAY_MS,
+  parsePrice,
+  toMoney,
+  cartTotal,
+  composeProductName,
+  mapCartToWfpArrays,
+  unixSeconds,
+  buildWfpPayload,
+  setCartWithExpiry,
+  getCartWithExpiry,
+  fetchWithRetry,
+});
+
+// ==============================
+// DOM-ЛОГІКА (виконується Webflow після завантаження сторінки)
+// ==============================
 window.Webflow ||= [];
 window.Webflow.push(() => {
   const ENABLE_AUTO_REDIRECT = true;
-
-  // WayForPay. merchant-поля, секрет, orderReference, apiVersion і serviceUrl/returnUrl
-  // визначає лише бекенд — тут їх немає й бути не повинно.
-  // TODO: валюта не підтверджена. Sandbox приймає UAH/USD/EUR на етапі створення
-  // платіжного URL, тож питання вирішує лише кабінет реального мерчанта Rae.
-  // Якщо там увімкнено тільки UAH — змінити тут і звузити ALLOWED_CURRENCIES
-  // у netlify/functions/utils/validate-wfp.js.
-  const WFP_CURRENCY = "USD";
-  const WFP_DEFAULT_PSP = "card";
-  const WFP_PAYMENT_SYSTEMS = "card;googlePay;applePay";
-  const WFP_DELIVERY_LIST = "nova;nova_pl;other";
 
   // Бекенд (Netlify Function), який рахує HMAC і викликає WayForPay offline.
   // Збірки немає, тож підставити значення на етапі build нікому — це константа.
@@ -93,33 +271,6 @@ window.Webflow.push(() => {
     });
   }
   // ==============================
-  // КОШИК (localStorage)
-  // ==============================
-  function setCartWithExpiry(cart) {
-    const now = Date.now();
-    const data = { items: cart, savedAt: now };
-    localStorage.setItem("cart", JSON.stringify(data));
-  }
-
-  function getCartWithExpiry() {
-    const dataStr = localStorage.getItem("cart");
-    if (!dataStr) return [];
-    try {
-      const data = JSON.parse(dataStr);
-      const now = Date.now();
-      const threeDays = 3 * 24 * 60 * 60 * 1000;
-      if (!data.savedAt || now - data.savedAt > threeDays) {
-        localStorage.removeItem("cart");
-        return [];
-      }
-      return data.items || [];
-    } catch (e) {
-      console.error("Помилка читання кошика:", e);
-      localStorage.removeItem("cart");
-      return [];
-    }
-  }
-
   // ДОДАВАННЯ / ІНКРЕМЕНТ / ДЕКРЕМЕНТ / ВИДАЛЕННЯ
   // ==============================
   function addToCart(button) {
@@ -133,7 +284,7 @@ window.Webflow.push(() => {
     const imgSrc = product.dataset.imgSrc;
     const productPageLink = product.dataset.productPage;
     const rawPrice = product.dataset.price || "";
-    const price = parseInt(rawPrice.replace(/[^\d]/g, ""), 10);
+    const price = parsePrice(rawPrice);
 
     const rawHeight = product.dataset.productHeight;
     const height = !rawHeight || rawHeight === "undefined" || rawHeight === "null" ? "" : rawHeight;
@@ -145,7 +296,7 @@ window.Webflow.push(() => {
     const colorSample = product.dataset.productColorSample;
 
     if (!rawName || Number.isNaN(price)) {
-      console.warn("addToCart: відсутні name/price у data-* атрибутах", { rawName, rawPrice });
+      console.warn("addToCart: відсутня назва або невалідна ціна в data-* атрибутах", { rawName, rawPrice });
       return;
     }
 
@@ -315,7 +466,7 @@ window.Webflow.push(() => {
     }
 
     const checkoutPriceEl = document.querySelector(".checkout-cost");
-    if (checkoutPriceEl) checkoutPriceEl.textContent = `${total}`;
+    if (checkoutPriceEl) checkoutPriceEl.textContent = `${Math.round(total * 100) / 100}`;
   }
 
   function updateGlobalCartQuantity() {
@@ -332,64 +483,8 @@ window.Webflow.push(() => {
     }
   }
 
-  // WFP ХЕЛПЕРИ
+  // WFP: fallback-відправка POST-формою (якщо бек поверне mode: "form")
   // ==============================
-  function toMoney(value) {
-    // 100 -> "100.00", 547.3 -> "547.30"
-    const n = Number(value || 0);
-    return n.toFixed(2);
-  }
-
-  function composeProductName(item) {
-    const size = item.height && item.radius ? `${item.height}x${item.radius} CM` : "";
-    const parts = [item.name, item.material, item.color, size].filter(Boolean);
-    // WFP має ліміт довжини назви товару — підстраховуємось обрізанням
-    return parts.join(", ").slice(0, 255);
-  }
-
-  function mapCartToWfpArrays(cart) {
-    const productName = [];
-    const productPrice = [];
-    const productCount = [];
-
-    cart.forEach((item) => {
-      productName.push(composeProductName(item));
-      productPrice.push(toMoney(item.price));
-      productCount.push(String(item.cnt));
-    });
-
-    return { productName, productPrice, productCount };
-  }
-
-  function unixSeconds(date = new Date()) {
-    return Math.floor(date.getTime() / 1000);
-  }
-
-  // Payload для checkout-функції. БЕЗ merchant-полів, підпису, orderReference, apiVersion,
-  // serviceUrl і returnUrl — усе це додає бекенд (env / генерація на сервері)
-  function buildWfpPayload(cart) {
-    const { productName, productPrice, productCount } = mapCartToWfpArrays(cart);
-    const total = cart.reduce((sum, item) => sum + item.price * item.cnt, 0);
-
-    const wfp = {
-      language: "EN",
-
-      orderDate: unixSeconds(),
-      amount: toMoney(total),
-      currency: WFP_CURRENCY,
-
-      productName,
-      productPrice,
-      productCount,
-
-      defaultPaymentSystem: WFP_DEFAULT_PSP,
-      paymentSystems: WFP_PAYMENT_SYSTEMS,
-      deliveryList: WFP_DELIVERY_LIST,
-    };
-
-    return wfp;
-  }
-
   function postViaForm(actionUrl, fields) {
     const form = document.createElement("form");
     form.method = "POST";
@@ -566,29 +661,6 @@ window.Webflow.push(() => {
 
   // ЧЕК-АУТ
   // ==============================
-  async function fetchWithRetry(url, options, { retries = 2, baseDelayMs = 800 } = {}) {
-    let lastError;
-
-    for (let attempt = 0; attempt <= retries; attempt++) {
-      try {
-        const res = await fetch(url, options);
-        if (res.ok || (res.status >= 400 && res.status < 500)) {
-          return res;
-        }
-        lastError = new Error(`HTTP ${res.status}`);
-      } catch (err) {
-        lastError = err;
-      }
-
-      if (attempt < retries) {
-        const delay = baseDelayMs * 2 ** attempt;
-        await new Promise((resolve) => setTimeout(resolve, delay));
-      }
-    }
-
-    throw lastError;
-  }
-
   function setCheckoutButtonLoading(btn, isLoading) {
     if (isLoading) {
       btn.dataset.originalText = btn.textContent;
@@ -660,6 +732,22 @@ window.Webflow.push(() => {
     submitOrder(btn);
   });
 
+  // Повернення «Назад» зі сторінки оплати WFP: браузер відновлює сторінку з bfcache разом
+  // зі станом «Обробка...» і aria-disabled — без скидання клік по кнопці ігнорується.
+  // Скидаємо кнопки й перемальовуємо кошик з localStorage (міг змінитись в іншій вкладці).
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+
+    document.querySelectorAll(".checkout-button").forEach((btn) => {
+      if (btn.getAttribute("aria-disabled") === "true" || btn.classList.contains("is-loading")) {
+        setCheckoutButtonLoading(btn, false);
+      }
+    });
+    renderCart();
+    updateGlobalCartQuantity();
+  });
+
   renderCart();
   updateGlobalCartQuantity();
 });
+})();

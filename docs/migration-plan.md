@@ -119,6 +119,13 @@ Rae-специфіка, зберегти:
    + тести), ✅ логи статусів (Declined/Expired, Refunded/Voided, проміжні), ✅ 500 без
    `err.message`, ✅ `npm test` зелений. Лишилось: одна sandbox-оплата через тунель без
    `signature mismatch`
+4a. [✅] **Фронт: паритет з Punkt**: ✅ `pageshow` (bfcache) розблоковує кнопку оплати й
+   перемальовує кошик,
+   ✅ стійкий парсинг ціни (`parsePrice`) + контракт `data-price` у DOM_HOOKS, ✅ таймаут
+   checkout 10 с на спробу (`AbortController`, разом з повторами ≤ ~32 с), ✅ `app.js` в одній
+   IIFE, назовні лише `window.RaeCartUtils` + `test/app-utils.test.js`, ✅ `npm test` зелений,
+   ✅ харнес (http) → WFP sandbox → «Назад» з bfcache → кнопка активна (headless Chrome через CDP;
+   контрольний прогін зі старим `app.js` — кнопка лишалась «Обробка...»)
 5. [ ] **Документація**: перенести `docs/` з blueprint і адаптувати, оновити CLAUDE.md,
    злити `PROD_CHECKLIST.md` з `04-prod-checklist.md`
 
