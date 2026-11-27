@@ -30,6 +30,8 @@
 - **Мова**: vanilla JavaScript, без фреймворків і без TypeScript
 - **Локальна розробка**: `netlify-cli` (devDependency) для `netlify dev --live`
 - **Юніт-тести**: `vitest` (devDependency), `npm test`
+- **Сховище замовлень**: `@netlify/blobs` (dependency) — без env-змінних; `netlify dev`
+  використовує локальне сховище в `.netlify/`, окреме від продового
 
 > **Збірки немає.** У проєкті немає Parcel/Webpack/Vite. Директорія `public/` публікується
 > Netlify **як є** (`publish = "public"` у `netlify.toml`), тож `public/app.js` — це той самий
@@ -53,7 +55,8 @@ rae-shop-codebase/
 ├── netlify.toml              # publish/functions конфіг Netlify
 ├── package.json
 ├── scripts/
-│   └── dev.sh                # netlify dev --live
+│   ├── dev.sh                # netlify dev --live
+│   └── replay-callback.js    # ручна перевірка: двічі шле Approved-колбек на localhost
 ├── public/                   # публікується Netlify як є
 │   ├── app.js                # уся логіка кошика та checkout
 │   ├── app.css
@@ -61,17 +64,20 @@ rae-shop-codebase/
 ├── netlify/
 │   └── functions/
 │       ├── checkout.js       # Purchase: orderReference, HMAC-підпис, offline-запит з fallback на form POST
-│       ├── wfp-callback.js   # serviceUrl webhook: перевірка підпису, ACK, Brevo-лист
+│       ├── wfp-callback.js   # serviceUrl webhook: перевірка підпису, ACK, Brevo-лист (один раз)
+│       ├── cleanup-orders.js # scheduled @daily: видаляє записи Blobs старші за 7 днів
 │       └── utils/
 │           ├── validate-wfp.js       # валідація payload перед підписом
 │           ├── wfp-signature.js      # базові рядки WFP + HMAC
 │           ├── wfp-config.js         # мерчант/секрет/режим + sandbox-дефолти
 │           ├── order-reference.js    # серверний номер замовлення RAE_<8 цифр>
 │           ├── brevo.js              # Brevo Transactional Email API клієнт
+│           ├── order-store.js        # Netlify Blobs: замовлення pending/sent, cleanup
 │           ├── validate-wfp.test.js
 │           ├── wfp-signature.test.js
 │           ├── wfp-config.test.js
 │           ├── order-reference.test.js
+│           ├── order-store.test.js
 │           └── brevo.test.js
 └── test/
     └── local-preview.html    # HTML-харнес для локального тестування без Webflow
@@ -116,10 +122,14 @@ rae-shop-codebase/
 - `orderReference` (`RAE_` + 8 цифр, `utils/order-reference.js`), `apiVersion: "2"` і
   merchant-поля визначає **лише сервер**. Клієнтські значення цих полів checkout мовчки
   ігнорує, без 400: старий `app.js` може ще лишатися в кеші браузера
-- `wfp-callback.js` опційно форвардить нормалізований payload у зовнішню автоматизацію
-  (напр. Make.com) — вимкнено за замовчуванням, активується лише якщо задано `MAKE_WEBHOOK_URL`
-- Відправка email через Brevo після успішної оплати (`success && isSignatureValid`);
-  помилка Brevo логується (`console.error`), але **не блокує** ACK-відповідь WFP.
+- **Netlify Blobs** (`@netlify/blobs`, store `orders`, ключ = `orderReference`,
+  `utils/order-store.js`): checkout зберігає позиції (назви вже з конфігураціями з
+  `composeProductName`) зі статусом `pending`; номер, що вже є в сховищі, → новий
+  (`onlyIfNew`). Сховище недоступне → оплата все одно йде (номер без перевірки на збіг)
+- Відправка email через Brevo після успішної оплати (`Approved && isSignatureValid`)
+  **рівно один раз**: запис `sent` → пропуск (`order already processed, skipping email`);
+  інакше лист, потім `markEmailSent`. Товари для листа — з Blobs, з колбеку лише як fallback.
+  Помилки Brevo і Blobs логуються (`console.error`), але **не блокують** ACK-відповідь WFP.
   Дані про адресу доставки в листі відсутні — WFP не повертає їх у callback
 
 ## Env-змінні

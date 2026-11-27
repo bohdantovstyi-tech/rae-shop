@@ -12,5 +12,8 @@
   "devDependencies": {
     "netlify-cli": "^27.1.1",
     "vitest": "^3.2.7"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.7"
   }
 }

@@ -8,6 +8,7 @@ import { validateWfpPayload } from "./utils/validate-wfp.js";
 import { buildPurchaseBaseString, hmacMd5Hex } from "./utils/wfp-signature.js";
 import { resolveWfpConfig } from "./utils/wfp-config.js";
 import { generateOrderReference } from "./utils/order-reference.js";
+import { saveOrderWithUniqueReference } from "./utils/order-store.js";
 
 export async function handler(event) {
   const allowOrigin = process.env.CORS_ALLOWED_ORIGIN || "*";
@@ -104,9 +105,17 @@ export async function handler(event) {
       };
     }
 
-    // ---- Номер замовлення генерує сервер (клієнтський wfp.orderReference ігнорується).
-    // Перевірки на збіг поки немає — з'явиться з Netlify Blobs (етап 3)
-    const orderReference = generateOrderReference();
+    // ---- Номер замовлення генерує сервер (клієнтський wfp.orderReference ігнорується)
+    // і одразу зберігає товари (з конфігураціями з composeProductName) у Blobs зі статусом
+    // pending. Номер, що вже є в сховищі, → новий (onlyIfNew). Якщо сховище недоступне,
+    // оплату не блокуємо: номер без перевірки на збіг, а лист піде без товарів зі сховища
+    let orderReference;
+    try {
+      orderReference = await saveOrderWithUniqueReference(event, wfp, generateOrderReference);
+    } catch (e) {
+      console.error("Order store write failed (checkout), continuing without it:", e);
+      orderReference = generateOrderReference();
+    }
 
     // ---- Серверний baseline полів. merchant-поля й apiVersion — лише серверні,
     // клієнтські значення не читаємо

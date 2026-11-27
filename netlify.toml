@@ -7,6 +7,10 @@
   # пріоритет над налаштуваннями в UI, тож правити щось у Netlify не потрібно.
   command = "echo 'no build step — public/ is published as is'"
 
+# Щоденне видалення записів замовлень (Netlify Blobs), старших за 7 днів
+[functions."cleanup-orders"]
+  schedule = "@daily"
+
 [dev]
   framework = "#static"
   publish = "public"

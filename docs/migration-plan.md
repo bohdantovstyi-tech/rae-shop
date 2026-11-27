@@ -63,21 +63,21 @@ Rae-специфіка, зберегти:
 - [x] Збій Brevo не блокує ACK
 
 Розбіжності:
-- [ ] **Netlify Blobs відсутні.** Потрібен пакет `@netlify/blobs`
+- [x] **Netlify Blobs відсутні.** Потрібен пакет `@netlify/blobs`
   - [x] **Рішення прийнято:** `@netlify/blobs@^11.1.7` як `dependency` (не dev),
     встановлювати на етапі 3
-- [ ] `utils/order-store.js`: у checkout записати позиції (з конфігураціями) у store
+- [x] `utils/order-store.js`: у checkout записати позиції (з конфігураціями) у store
   `"orders"` зі статусом `pending` за серверним orderReference
-- [ ] **Лист рівно один раз**: у колбеку `status === "sent"` → пропуск; після відправки
+- [x] **Лист рівно один раз**: у колбеку `status === "sent"` → пропуск; після відправки
   замінити запис на `{ status: "sent" }`. Зараз ретраї WFP дають повторні листи
-- [ ] Збій Blobs, як і Brevo, не ламає ACK
-- [ ] `cleanup-orders.js` (scheduled `@daily`): видаляти записи старші за 7 днів;
-  перевірити, що scheduled functions доступні на плані сайту rae-shop
-- [ ] Товари для листа брати з Blobs (там повні конфігурації), колбек лише як fallback
+- [x] Збій Blobs, як і Brevo, не ламає ACK (і не блокує оплату в checkout)
+- [x] `cleanup-orders.js` (scheduled `@daily`): видаляти записи старші за 7 днів
+  - [ ] Перевірити, що scheduled functions доступні на плані сайту rae-shop
+- [x] Товари для листа брати з Blobs (там повні конфігурації), колбек лише як fallback
 - [ ] Адреса доставки та ім'я отримувача: з apiVersion 2 WFP їх повертає. Після звірки полів
   (див. sandbox-колбек вище) переглянути твердження в CLAUDE.md і вирішити з клієнтом,
   чи додавати `deliveryAddress` у шаблон Brevo
-- [ ] **Make-вебхук прибрати**: зараз не потрібен. Видалити блок `MAKE_WEBHOOK_URL` з
+- [x] **Make-вебхук прибрати**: зараз не потрібен. Видалити блок `MAKE_WEBHOOK_URL` з
   `wfp-callback.js` і `.env.example`, згадки з CLAUDE.md
 
 ## docs/env
@@ -93,7 +93,7 @@ Rae-специфіка, зберегти:
   будь-яка WFP-змінна → 500 `"Checkout failed"` і `console.error` з назвою змінної.
   Оновити `isTestMode` + тести `wfp-config.test.js`, коментарі в `.env.example` і CLAUDE.md.
   Наслідок: на draft-деплоях і локально треба явно ставити `WFP_TEST_MODE=true`
-- [ ] Перевірити, що Blobs працюють локально під `netlify dev` (потрібен лінк сайту)
+- [x] Перевірити, що Blobs працюють локально під `netlify dev` (потрібен лінк сайту)
 - [x] Блокер: акаунт netlify-cli не бачить `rae-shop`, тому `--live` і Blobs локально
   не працюють, поки не перемкнутись на акаунт-власник (`netlify switch`)
 - [ ] Звірити `.env.example` зі starter; задокументувати відмінності Rae
@@ -109,8 +109,11 @@ Rae-специфіка, зберегти:
    ✅ ігнорувати клієнтські orderReference/apiVersion/serviceUrl/returnUrl/merchant-поля,
    ✅ `WFP_SERVICE_URL` у live-перевірку, ✅ правки фронту. Лишилось: sandbox-колбек з
    `DEBUG_WFP_CALLBACK=1` і звірка полів (потрібна ручна оплата через тунель)
-3. [ ] **Blobs і один лист** (встановити `@netlify/blobs@^11.1.7` як dependency): order-store, перевірка
-   `sent`, cleanup-orders; прибрати Make-вебхук
+3. [ ] **Blobs і один лист**: ✅ `@netlify/blobs@^11.1.7` (dependency), ✅ order-store з перевіркою
+   збігу номера, ✅ перевірка `sent` + `markEmailSent`, ✅ cleanup-orders `@daily`, ✅ Make-вебхук
+   прибрано, ✅ `scripts/replay-callback.js` для перевірки дублів. Лишилось: прогнати скрипт із
+   реальними `BREVO_*` (без них лист падає і `sent` не ставиться) і перевірити scheduled functions
+   на плані сайту
 4. [ ] **Рефактори без зміни поведінки**: `cors.js`, `parse-callback-body.js`,
    `timingSafeEqual`, логи статусів, 500 без `err.message`
 5. [ ] **Документація**: перенести `docs/` з blueprint і адаптувати, оновити CLAUDE.md,

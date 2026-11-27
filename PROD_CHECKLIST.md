@@ -43,7 +43,6 @@
 - [ ] `CORS_ALLOWED_ORIGIN` — реальний Webflow-домен Rae замість `*`
 - [ ] `BREVO_API_KEY`, `BREVO_ORDER_CONFIRMATION_TEMPLATE_ID`, `BREVO_SENDER_EMAIL`,
       `BREVO_SENDER_NAME`
-- [ ] `MAKE_WEBHOOK_URL` — лишити порожнім, якщо форвард не потрібен
 - [ ] `DEBUG_WFP_CALLBACK` — прибрати або лишити порожнім (не логувати деталі оплат)
 
 `CHECKOUT_ENDPOINT` як env-змінна тут **не потрібна** (на відміну від Punkt): збірки немає,
