@@ -345,3 +345,89 @@ describe("fetchWithRetry", () => {
     expect(globalThis.fetch).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("buildProductVariantUrl", () => {
+  it("додає color і material до відносного посилання", () => {
+    expect(utils.buildProductVariantUrl("/products/table", "Orange Flame", "gloss")).toBe(
+      "/products/table?color=orange-flame&material=gloss"
+    );
+  });
+
+  it("абсолютне посилання лишається абсолютним", () => {
+    expect(utils.buildProductVariantUrl("https://rae.webflow.io/products/t", "Black", "mat")).toBe(
+      "https://rae.webflow.io/products/t?color=black&material=mat"
+    );
+  });
+
+  it("замінює наявні color/material, зберігає інші параметри й hash", () => {
+    expect(utils.buildProductVariantUrl("/p?a=1&color=old&material=old&b=2#x", "Red", "mat")).toBe(
+      "/p?a=1&b=2&color=red&material=mat#x"
+    );
+  });
+
+  it("порожнє значення не додається й не стирає наявний параметр", () => {
+    expect(utils.buildProductVariantUrl("/p", "Red", "")).toBe("/p?color=red");
+    expect(utils.buildProductVariantUrl("/p?material=mat", "Red", "")).toBe("/p?material=mat&color=red");
+    expect(utils.buildProductVariantUrl("/p?a=1#h", "", "")).toBe("/p?a=1#h");
+    expect(utils.buildProductVariantUrl("/p", undefined, null)).toBe("/p");
+  });
+
+  it("порожнє/відсутнє посилання повертається як є", () => {
+    expect(utils.buildProductVariantUrl("", "a", "b")).toBe("");
+    expect(utils.buildProductVariantUrl(undefined, "a", "b")).toBeUndefined();
+  });
+
+  it("спецсимволи в значенні кодуються", () => {
+    expect(utils.buildProductVariantUrl("/p", 'a&b="x"', "")).toBe("/p?color=a%26b%3D%22x%22");
+  });
+});
+
+describe("escapeHtml / safeHref", () => {
+  it("екранує атрибутні спецсимволи", () => {
+    expect(utils.escapeHtml(`"><img src=x onerror='a'>&`)).toBe(
+      "&quot;&gt;&lt;img src=x onerror=&#39;a&#39;&gt;&amp;"
+    );
+    expect(utils.escapeHtml(undefined)).toBe("");
+  });
+
+  it("безпечні посилання проходять, небезпечні схеми -> #", () => {
+    expect(utils.safeHref("/products/a?color=b")).toBe("/products/a?color=b");
+    expect(utils.safeHref("https://x.io/a")).toBe("https://x.io/a");
+    expect(utils.safeHref("javascript:alert(1)")).toBe("#");
+    expect(utils.safeHref("  JaVaScRiPt:alert(1)")).toBe("#");
+    expect(utils.safeHref("java\tscript:alert(1)")).toBe("#");
+    expect(utils.safeHref("data:text/html,x")).toBe("#");
+    expect(utils.safeHref(undefined)).toBe("");
+  });
+});
+
+describe("resolveProductPageLink + safeHref (protocol-relative)", () => {
+  it("data-product-page має пріоритет", () => {
+    expect(utils.resolveProductPageLink("/products/a", "/products/b", true)).toBe("/products/a");
+  });
+
+  it("порожній/відсутній атрибут на сторінці товару -> pathname", () => {
+    expect(utils.resolveProductPageLink("", "/products/coffee-table-form001-s", true)).toBe("/products/coffee-table-form001-s");
+    expect(utils.resolveProductPageLink(undefined, "/products/x", true)).toBe("/products/x");
+    expect(utils.resolveProductPageLink("  ", "/products/x", true)).toBe("/products/x");
+  });
+
+  it("каталожна картка без посилання -> порожньо; без pathname -> порожньо", () => {
+    expect(utils.resolveProductPageLink("", "/", false)).toBe("");
+    expect(utils.resolveProductPageLink(undefined, undefined, true)).toBe("");
+  });
+
+  it("повний ланцюг: порожній атрибут -> /products/slug?color=..&material=..", () => {
+    const link = utils.resolveProductPageLink("", "/products/coffee-table-form001-s", true);
+    expect(utils.buildProductVariantUrl(link, "Steel Blue", "mat")).toBe(
+      "/products/coffee-table-form001-s?color=steel-blue&material=mat"
+    );
+  });
+
+  it("safeHref блокує //host і /\\host", () => {
+    expect(utils.safeHref("//evil.example/x")).toBe("#");
+    expect(utils.safeHref("/\\evil.example/x")).toBe("#");
+    expect(utils.safeHref("\\\\evil.example")).toBe("#");
+    expect(utils.safeHref("/products/a")).toBe("/products/a");
+  });
+});

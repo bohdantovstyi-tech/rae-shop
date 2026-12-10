@@ -81,6 +81,29 @@ Webflow-сайту Rae.
 Позиція кошика = товар + колір + матеріал + height + radius: та сама комбінація → `cnt += 1`,
 інша → окрема позиція зі своєю мініатюрою.
 
+## Посилання з кошика на варіант
+
+Клік по `.sum-image-wrap` (єдине посилання на товар у позиції) відкриває сторінку товару з тією
+ж комбінацією. `addToCart` зберігає в позиції машинні ключі `colorValue` / `materialValue` —
+атрибути `value` позначених радіо (`Orange Flame`, `gloss`). `renderCart` будує href через
+`buildProductVariantUrl(productPageLink, colorValue, materialValue)`:
+`<productPageLink>?color=orange-flame&material=gloss` (нормалізація `normalizeOptionValue`;
+наявні параметри й hash зберігаються, `color`/`material` замінюються).
+
+**Залежність від Webflow:** inline-скрипт Products Template при завантаженні читає саме
+`?color=` і `?material=` (пріоритет над `sessionStorage`) і порівнює з нормалізованим `input.value`.
+Зміна формату параметрів або `value` радіо в Webflow ламає відновлення вибору.
+
+**Фолбек `data-product-page`:** на staging цей атрибут у `.product` порожній (`""`) на всіх
+сторінках `/products/*`. Якщо він порожній/відсутній, а картка — сама сторінка товару (є позначені
+радіо варіантів), `addToCart` бере `location.pathname` (без query/hash) через чисту
+`resolveProductPageLink`. Каталожна картка без радіо й без атрибута лишається з порожнім посиланням.
+`safeHref` також замінює protocol-relative `//host` і `/\host` на `#`.
+
+Старі позиції без `colorValue`/`materialValue` і картки без радіо — посилання без query, як раніше.
+Href проходить `safeHref` (лише http/https/відносні, інакше `#`) і `escapeHtml`, бо кошик у
+localStorage — недовірені дані.
+
 ## Додавання в кошик
 
 | Хук | Призначення |

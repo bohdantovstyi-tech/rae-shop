@@ -5,14 +5,11 @@
 
 ## Наступний крок
 
-Draft-деплой зміни кошика (комбінація + мініатюра) і ручна перевірка на staging:
-`/products/coffee-table-form001-s?color=steel-blue&material=mat` → Add to Cart → у кошику
-Steel Blue / Матовий з мініатюрою цього варіанта; інша комбінація — окрема позиція.
+**Екранування полів позиції в `renderCart`** (`name`, `imgSrc`, `colorSample`, `material`
+тощо — XSS через localStorage): frontend → tester → security. Узгоджено з користувачем.
 
-Далі — Вибрати наступну задачу з [prod-checklist.md](prod-checklist.md). Кандидати:
-- блокер проду — **серверна перевірка цін** (backend);
-- вади кошика з розділу «6. UX»: кнопка `.remove-btn` і падіння `renderCart` на позиції `null`
-  (frontend → tester).
+Далі — вибрати задачу з [prod-checklist.md](prod-checklist.md): блокер проду **серверна
+перевірка цін** (backend); вади кошика з розділу «6. UX» (`.remove-btn`, `renderCart` на `null`).
 
 ## В роботі
 
@@ -20,12 +17,18 @@ _Немає._
 
 ## Зроблено
 
+- **2026-12-10** — Клік по зображенню позиції в кошику відкриває товар у тій самій комбінації
+  (`?color=<slug>&material=<slug>`, скрипт Webflow відновлює вибір). У позиції `colorValue`/
+  `materialValue`; порожній `data-product-page` на сторінці товару → `location.pathname`;
+  `safeHref` + `escapeHtml` для href. tester: FAIL → PASS (коло 2), повний клік на staging
+  через тунель на 2 сторінках товару. Старі позиції (без `colorValue`) лишаються без query
+  до TTL кошика.
 - **2026-12-10** — Add to Cart бере колір/матеріал з позначених радіо в момент кліку (раніше
   з `data-product-*`, що розходились з екраном після відновлення вибору з URL/sessionStorage
   скриптом Webflow) і мініатюру вибраного варіанта з `.product-images-list` (фолбек
   `data-img-src`). `pickVariantImage`/`normalizeOptionValue` у `RaeCartUtils` з тестами.
-  tester: PASS (харнес + логіка на живому DOM staging). Не перевірено: повний клік на staging
-  з новим `app.js` — після draft-деплою.
+  tester: PASS (харнес + логіка на живому DOM staging; згодом — повний клік на staging через
+  тунель) (`6a46047`).
 - **2026-12-10** — Перевірено цикл frontend → tester на реальній задачі. Знайдено й
   виправлено ваду хука: вердикт, переданий через інструмент, не зчитувався (`ea1a080`).
   `cartItemCount` винесено в чисту функцію з тестами (`7bacb92`). Дві старі вади кошика

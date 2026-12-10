@@ -90,6 +90,73 @@ function pickVariantImage(candidates, color, material, fallback) {
   return match ? match.src : fallback;
 }
 
+// Посилання на сторінку товару з вибраним варіантом: додає/замінює `color` і `material`
+// у query (формат inline-скрипта Products Template: ?color=orange-flame&material=gloss,
+// значення нормалізуються як normalizeOptionValue). Інші параметри й hash зберігаються,
+// відносність посилання теж. Порожні значення не додаються; порожнє посилання — як є.
+// Без URL-класу: він не вміє відносні шляхи без base.
+function buildProductVariantUrl(productPageLink, colorValue, materialValue) {
+  if (typeof productPageLink !== "string" || !productPageLink.trim()) return productPageLink;
+  const color = normalizeOptionValue(colorValue);
+  const material = normalizeOptionValue(materialValue);
+  if (!color && !material) return productPageLink;
+
+  const hashIndex = productPageLink.indexOf("#");
+  const hash = hashIndex >= 0 ? productPageLink.slice(hashIndex) : "";
+  const beforeHash = hashIndex >= 0 ? productPageLink.slice(0, hashIndex) : productPageLink;
+  const queryIndex = beforeHash.indexOf("?");
+  const path = queryIndex >= 0 ? beforeHash.slice(0, queryIndex) : beforeHash;
+  const query = queryIndex >= 0 ? beforeHash.slice(queryIndex + 1) : "";
+
+  const decodeKey = (raw) => {
+    try {
+      return decodeURIComponent(raw.replace(/\+/g, " "));
+    } catch {
+      return raw;
+    }
+  };
+  const kept = query.split("&").filter((pair) => {
+    if (!pair) return false;
+    const key = decodeKey(pair.split("=")[0]);
+    return !((key === "color" && color) || (key === "material" && material));
+  });
+  if (color) kept.push(`color=${encodeURIComponent(color)}`);
+  if (material) kept.push(`material=${encodeURIComponent(material)}`);
+  return `${path}?${kept.join("&")}${hash}`;
+}
+
+// Посилання на сторінку товару для позиції кошика: data-product-page, а якщо воно порожнє
+// або відсутнє й це картка самого товару (є радіо варіантів) — поточний шлях без query/hash.
+// Каталожна картка без data-product-page лишається з порожнім посиланням, як було.
+function resolveProductPageLink(dataLink, pathname, isProductPage) {
+  const link = typeof dataLink === "string" ? dataLink.trim() : "";
+  if (link) return link;
+  const path = typeof pathname === "string" ? pathname.trim() : "";
+  return isProductPage && path ? path : "";
+}
+
+// Екранування для підстановки в HTML-атрибут/текст (кошик у localStorage — недовірені дані).
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+// Безпечний href: лише http(s), відносні шляхи (не //host), #, ?; javascript:/data:/vbscript: -> "#".
+function safeHref(link) {
+  const value = String(link ?? "").trim();
+  // керуючі символи й пробіли всередині схеми ("java\tscript:") відсікаємо перед перевіркою
+  const probe = value.replace(/[\u0000-\u0020]/g, "");
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(probe);
+  if (scheme && !/^https?$/i.test(scheme[1])) return "#";
+  // protocol-relative (//host) і /\host браузер трактує як чужий абсолютний URL
+  if (/^[/\\]{2}/.test(probe)) return "#";
+  return value;
+}
+
 function composeProductName(item) {
   const size = item.height && item.radius ? `${item.height}x${item.radius} CM` : "";
   const parts = [item.name, item.material, item.color, size].filter(Boolean);
@@ -216,6 +283,10 @@ window.RaeCartUtils = Object.freeze({
   cartItemCount,
   normalizeOptionValue,
   pickVariantImage,
+  buildProductVariantUrl,
+  resolveProductPageLink,
+  escapeHtml,
+  safeHref,
   composeProductName,
   mapCartToWfpArrays,
   unixSeconds,
@@ -311,7 +382,6 @@ window.Webflow.push(() => {
     }
 
     const rawName = product.dataset.name;
-    const productPageLink = product.dataset.productPage;
     const rawPrice = product.dataset.price || "";
     const price = parsePrice(rawPrice);
 
@@ -331,6 +401,16 @@ window.Webflow.push(() => {
     const material = cleanOption(checkedMaterial ? checkedMaterial.dataset.material || checkedMaterial.getAttribute('value') : product.dataset.productMaterial);
     const color = cleanOption(checkedColor ? checkedColor.dataset.color || checkedColor.getAttribute('value') : product.dataset.productColor);
     const colorSample = checkedColor ? checkedColor.dataset.colorSample || "" : product.dataset.productColorSample;
+
+    // Машинні ключі варіанта (атрибут value радіо) — для посилання з кошика на сторінку товару
+    // data-product-page на staging порожній -> фолбек на location.pathname для картки товару
+    const productPageLink = resolveProductPageLink(
+      product.dataset.productPage,
+      window.location.pathname,
+      Boolean(checkedColor || checkedMaterial)
+    );
+    const colorValue = checkedColor ? checkedColor.getAttribute('value') || "" : "";
+    const materialValue = checkedMaterial ? checkedMaterial.getAttribute('value') || "" : "";
 
     // Мініатюра = головне зображення вибраного варіанта; немає такого -> data-img-src
     const imgSrc = pickVariantImage(
@@ -355,7 +435,7 @@ window.Webflow.push(() => {
     );
 
     if (existing) existing.cnt += 1;
-    else cart.push({ rawName, name, imgSrc, price, cnt: 1, productPageLink, height, radius, material, color, colorSample });
+    else cart.push({ rawName, name, imgSrc, price, cnt: 1, productPageLink, height, radius, material, color, colorSample, colorValue, materialValue });
 
     setCartWithExpiry(cart);
     renderCart();
@@ -466,9 +546,12 @@ window.Webflow.push(() => {
           ? `<div>|</div><div class="cart-product-material-wr flex-wrap"><div>${item.material}</div></div>`
           : "";
 
+        // Посилання на товар із вибраним варіантом (старі позиції без colorValue/materialValue — як було)
+        const productHref = escapeHtml(safeHref(buildProductVariantUrl(item.productPageLink, item.colorValue, item.materialValue)));
+
         container.innerHTML += `
           <div class="summary-product" data-index="${index}">
-            <a class="sum-image-wrap" href="${item.productPageLink}">
+            <a class="sum-image-wrap" href="${productHref}">
               <img src="${item.imgSrc}" loading="lazy" alt="" class="product-min-image">
             </a>
             <div class="sum-info">
