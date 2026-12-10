@@ -70,6 +70,40 @@ describe("cartTotal", () => {
   });
 });
 
+describe("cartItemCount", () => {
+  it.each([undefined, null, {}, "abc", 5])("не масив (%s) -> 0", (value) => {
+    expect(utils.cartItemCount(value)).toBe(0);
+  });
+
+  it("порожній масив -> 0", () => {
+    expect(utils.cartItemCount([])).toBe(0);
+  });
+
+  it("сумує cnt звичайних позицій", () => {
+    expect(utils.cartItemCount([{ cnt: 2 }, { cnt: 3 }, { cnt: 1 }])).toBe(6);
+  });
+
+  it("cnt = 0 не впливає на суму", () => {
+    expect(utils.cartItemCount([{ cnt: 0 }, { cnt: 2 }])).toBe(2);
+  });
+
+  it("ігнорує рядок, NaN, Infinity, від'ємне й дробове cnt", () => {
+    const cart = [
+      { cnt: 2 },
+      { cnt: "3" },
+      { cnt: NaN },
+      { cnt: Infinity },
+      { cnt: -4 },
+      { cnt: 1.5 },
+    ];
+    expect(utils.cartItemCount(cart)).toBe(2);
+  });
+
+  it("ігнорує null-позиції та позиції без cnt", () => {
+    expect(utils.cartItemCount([null, undefined, {}, { cnt: 4 }])).toBe(4);
+  });
+});
+
 describe("composeProductName", () => {
   it("вшиває матеріал, колір і розмір", () => {
     const item = { name: "Table", material: "Oak", color: "Black", height: "75", radius: "90" };

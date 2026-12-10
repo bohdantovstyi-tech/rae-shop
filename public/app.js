@@ -55,6 +55,16 @@ function cartTotal(cart) {
   return Math.round(total * 100) / 100;
 }
 
+// Кількість товарів у кошику: не масив -> 0; позиції з нечисловим,
+// дробовим, нескінченним або від'ємним cnt ігноруються.
+function cartItemCount(cart) {
+  if (!Array.isArray(cart)) return 0;
+  return cart.reduce((sum, item) => {
+    const cnt = item ? item.cnt : NaN;
+    return Number.isInteger(cnt) && cnt >= 0 ? sum + cnt : sum;
+  }, 0);
+}
+
 function composeProductName(item) {
   const size = item.height && item.radius ? `${item.height}x${item.radius} CM` : "";
   const parts = [item.name, item.material, item.color, size].filter(Boolean);
@@ -178,6 +188,7 @@ window.RaeCartUtils = Object.freeze({
   parsePrice,
   toMoney,
   cartTotal,
+  cartItemCount,
   composeProductName,
   mapCartToWfpArrays,
   unixSeconds,
@@ -472,7 +483,7 @@ window.Webflow.push(() => {
 
   function updateGlobalCartQuantity() {
     const cart = getCartWithExpiry();
-    const totalItems = cart.reduce((sum, item) => sum + item.cnt, 0);
+    const totalItems = cartItemCount(cart);
     document.querySelectorAll(".cart-total-quantity").forEach((el) => {
       el.textContent = totalItems;
     });
