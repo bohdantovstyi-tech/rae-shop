@@ -44,9 +44,29 @@ function writeState(state) {
   fs.writeFileSync(stateFile, JSON.stringify({ ...state, updatedAt: Date.now() }, null, 2));
 }
 
-// Останній текст сабагента: з поля вводу, якщо воно є, інакше — з транскрипту (JSONL).
+// Текст повідомлення асистента: текстові блоки + рядкові поля input викликів інструментів.
+// Сабагент може віддати фінальний звіт не текстом, а викликом інструмента (SubagentHandback),
+// тож вердикт треба шукати і в input.
+function entryText(content) {
+  if (!Array.isArray(content)) return String(content || "");
+  return content
+    .map((c) => {
+      if (c.type === "text") return c.text || "";
+      if (c.type === "tool_use" && c.input && typeof c.input === "object") {
+        return Object.values(c.input).filter((v) => typeof v === "string").join("\n");
+      }
+      return "";
+    })
+    .join("\n");
+}
+
+// Останній текст сабагента, що містить вердикт: спершу поле вводу хука, далі транскрипт
+// (JSONL) з кінця. Якщо вердикту немає ніде — порожній рядок.
 function lastSubagentText(input) {
-  if (typeof input.last_assistant_message === "string") return input.last_assistant_message;
+  const hasVerdict = (text) => /TESTER_VERDICT:\s*(PASS|FAIL)/.test(text);
+  if (typeof input.last_assistant_message === "string" && hasVerdict(input.last_assistant_message)) {
+    return input.last_assistant_message;
+  }
   const transcript = input.agent_transcript_path || input.transcript_path;
   if (!transcript || !fs.existsSync(transcript)) return "";
   const lines = fs.readFileSync(transcript, "utf8").trim().split("\n").reverse();
@@ -54,11 +74,8 @@ function lastSubagentText(input) {
     try {
       const entry = JSON.parse(line);
       if (entry.type !== "assistant") continue;
-      const content = entry.message?.content;
-      const text = Array.isArray(content)
-        ? content.filter((c) => c.type === "text").map((c) => c.text).join("\n")
-        : String(content || "");
-      if (text.trim()) return text;
+      const text = entryText(entry.message?.content);
+      if (hasVerdict(text)) return text;
     } catch {
       // пошкоджений рядок — пропускаємо
     }
