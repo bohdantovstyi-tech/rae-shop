@@ -28,6 +28,7 @@
 | верстати макет з Figma у Webflow, міняти фронтову логіку | агент `frontend` (Sonnet) — [.claude/agents/frontend.md](.claude/agents/frontend.md) |
 | серверні функції, платіжки, CRM та інші інтеграції | агент `backend` (Opus) — [.claude/agents/backend.md](.claude/agents/backend.md) |
 | перевіряти роботу frontend | агент `tester` (Opus) — [.claude/agents/tester.md](.claude/agents/tester.md) |
+| планувати й координувати роботу агентів, продовжувати з минулої сесії | команда `/tech-lead [задача]` — [.claude/skills/tech-lead/SKILL.md](.claude/skills/tech-lead/SKILL.md), статус — [docs/status.md](docs/status.md) |
 
 ### Цикл frontend → tester
 
@@ -68,7 +69,7 @@
 ```
 rae-shop-codebase/
 ├── CLAUDE.md
-├── docs/                     # wayforpay, brevo-and-blobs, env, prod-checklist, dom-hooks
+├── docs/                     # wayforpay, brevo-and-blobs, env, prod-checklist, dom-hooks, status
 ├── .env.example              # перелік env-змінних (без значень)
 ├── netlify.toml              # publish/functions, schedule cleanup-orders, command (не видаляти)
 ├── scripts/
