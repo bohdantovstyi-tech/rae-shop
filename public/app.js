@@ -51,17 +51,21 @@ function toMoney(value) {
 
 // Сума кошика, округлена до центів (щоб не тягнути артефакти float у UI)
 function cartTotal(cart) {
-  const total = cart.reduce((sum, item) => sum + item.price * item.cnt, 0);
+  if (!Array.isArray(cart)) return 0;
+  // toSafeNumber: нечислові/підмінені значення з localStorage дають 0, а не NaN у сумі
+  const total = cart.reduce(
+    (sum, item) => (item && typeof item === "object" ? sum + toSafeNumber(item.price) * toCount(item.cnt) : sum),
+    0
+  );
   return Math.round(total * 100) / 100;
 }
 
-// Кількість товарів у кошику: не масив -> 0; позиції з нечисловим,
-// дробовим, нескінченним або від'ємним cnt ігноруються.
+// Кількість товарів у кошику: не масив -> 0. Кількість кожної позиції — через toCount
+// (та сама нормалізація, що в рядку кошика й сумі): "2" -> 2, 1.7 -> 1, від'ємне/сміття -> 0.
 function cartItemCount(cart) {
   if (!Array.isArray(cart)) return 0;
   return cart.reduce((sum, item) => {
-    const cnt = item ? item.cnt : NaN;
-    return Number.isInteger(cnt) && cnt >= 0 ? sum + cnt : sum;
+    return item && typeof item === "object" ? sum + toCount(item.cnt) : sum;
   }, 0);
 }
 
@@ -157,9 +161,102 @@ function safeHref(link) {
   return value;
 }
 
+// Безпечний src для <img>: та сама політика, що й safeHref (лише http(s) і відносні шляхи).
+// Нерядок, порожнє, javascript:/data:/vbscript:, protocol-relative -> "" (атрибут src не виводиться).
+function safeImgSrc(value) {
+  if (typeof value !== "string") return "";
+  const href = safeHref(value);
+  // "#" (небезпечне або буквальне) для зображення не має сенсу -> без src
+  return href === "#" ? "" : href.trim();
+}
+
+// Текст для підстановки в HTML: лише рядки й скінченні числа, решта (null, обʼєкти, масиви,
+// булеві) -> "". Екранування — окремо, через escapeHtml.
+function toText(value) {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return "";
+}
+
+// Число з недовіреного значення: скінченне число або числовий рядок, інакше 0.
+function toSafeNumber(value) {
+  const n = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  return typeof n === "number" && Number.isFinite(n) ? n : 0;
+}
+
+// Кількість: ціле >= 0, інакше 0.
+function toCount(value) {
+  return Math.max(0, Math.floor(toSafeNumber(value)));
+}
+
+// HTML однієї позиції кошика. ВСІ значення з localStorage екрануються або приводяться до числа;
+// класи й структура розмітки — контракт із Webflow-стилями (docs/dom-hooks.md), не змінювати.
+function buildCartItemHtml(item, index) {
+  const data = item && typeof item === "object" ? item : {};
+  const text = (value) => escapeHtml(toText(value));
+  const imgTag = (src, className, extra = "") => {
+    const safeSrc = safeImgSrc(src);
+    return `<img${safeSrc ? ` src="${escapeHtml(safeSrc)}"` : ""}${extra} class="${className}">`;
+  };
+
+  const material = text(data.material);
+  const materialBlock = material
+    ? `<div>|</div><div class="cart-product-material-wr flex-wrap"><div>${material}</div></div>`
+    : "";
+
+  // Посилання на товар із вибраним варіантом (старі позиції без colorValue/materialValue — як було)
+  const productHref = escapeHtml(
+    safeHref(buildProductVariantUrl(toText(data.productPageLink), toText(data.colorValue), toText(data.materialValue)))
+  );
+  const safeIndex = Number.isInteger(index) && index >= 0 ? index : 0;
+
+  return `
+          <div class="summary-product" data-index="${safeIndex}">
+            <a class="sum-image-wrap" href="${productHref}">
+              ${imgTag(data.imgSrc, "product-min-image", ' loading="lazy" alt=""')}
+            </a>
+            <div class="sum-info">
+              <div class="sum-col">
+                <div class="sum-product-name">${text(data.name)}</div>
+                <div class="cart-product-info flex-wrap">
+                  <div class="flex-wrap">
+                    <div class="cart-product-color">
+                      ${imgTag(data.colorSample, "cart-product-img")}
+                    </div>
+                    <div class="cart-product-size-wr flex-wrap">
+                      <div class="cart-product-height">${text(data.height)}</div>
+                      <div class="cart-product-size-text">х</div>
+                      <div class="cart-product-radius">${text(data.radius)}</div>
+                    </div>
+                    <div>CM</div>
+                  </div>
+                  ${materialBlock}
+                </div>
+              </div>
+              <div class="sum-col is-02">
+                <div class="flex-wrap">
+                  <div class="quantity-wrap">
+                    <div class="minus-btn"><div>-</div></div>
+                    <p class="cart-quantity-text">
+                      (
+                      <span class="quantity">${toCount(data.cnt)}</span>
+                      )
+                    </p>
+                    <div class="plus-btn"><div>+</div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+}
+
 function composeProductName(item) {
-  const size = item.height && item.radius ? `${item.height}x${item.radius} CM` : "";
-  const parts = [item.name, item.material, item.color, size].filter(Boolean);
+  const data = item && typeof item === "object" ? item : {};
+  const height = toText(data.height);
+  const radius = toText(data.radius);
+  const size = height && radius ? `${height}x${radius} CM` : "";
+  const parts = [data.name, data.material, data.color].map(toText).concat(size).filter(Boolean);
   // WFP має ліміт довжини назви товару — підстраховуємось обрізанням
   return parts.join(", ").slice(0, 255);
 }
@@ -173,7 +270,7 @@ function mapCartToWfpArrays(cart) {
   cart.forEach((item) => {
     productName.push(composeProductName(item));
     productPrice.push(toMoney(item.price));
-    productCount.push(String(item.cnt));
+    productCount.push(String(toCount(item.cnt)));
   });
 
   return { productName, productPrice, productCount };
@@ -211,16 +308,29 @@ function setCartWithExpiry(cart) {
   localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(data));
 }
 
+// Нормалізація позицій кошика з localStorage: лише обʼєкти з назвою, ціною > 0 і кількістю >= 1;
+// price/cnt приводяться до чисел (toSafeNumber/toCount). Решта (null, рядки, сміття) відкидається,
+// тож addToCart, +/−, checkout і рендер отримують лише валідні позиції.
+function normalizeCartItems(items) {
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((item) => item && typeof item === "object" && !Array.isArray(item))
+    .map((item) => ({ ...item, price: toSafeNumber(item.price), cnt: toCount(item.cnt) }))
+    .filter((item) => toText(item.name).trim() !== "" && item.price > 0 && item.cnt >= 1);
+}
+
 function getCartWithExpiry() {
   const dataStr = localStorage.getItem(CART_STORAGE_KEY);
   if (!dataStr) return [];
   try {
     const data = JSON.parse(dataStr);
-    if (!data.savedAt || Date.now() - data.savedAt > CART_TTL_MS) {
+    const savedAt = data ? data.savedAt : NaN;
+    // savedAt має бути скінченним числом, не з майбутнього й не старшим за TTL
+    if (!Number.isFinite(savedAt) || savedAt <= 0 || savedAt > Date.now() || Date.now() - savedAt > CART_TTL_MS) {
       localStorage.removeItem(CART_STORAGE_KEY);
       return [];
     }
-    return data.items || [];
+    return normalizeCartItems(data.items);
   } catch (e) {
     console.error("Помилка читання кошика:", e);
     localStorage.removeItem(CART_STORAGE_KEY);
@@ -287,12 +397,18 @@ window.RaeCartUtils = Object.freeze({
   resolveProductPageLink,
   escapeHtml,
   safeHref,
+  safeImgSrc,
+  toText,
+  toSafeNumber,
+  toCount,
+  buildCartItemHtml,
   composeProductName,
   mapCartToWfpArrays,
   unixSeconds,
   buildWfpPayload,
   setCartWithExpiry,
   getCartWithExpiry,
+  normalizeCartItems,
   fetchWithRetry,
 });
 
@@ -434,7 +550,7 @@ window.Webflow.push(() => {
       (item) => item.rawName === rawName && item.price === price && item.height === height && item.radius === radius && item.material === material && item.color === color
     );
 
-    if (existing) existing.cnt += 1;
+    if (existing) existing.cnt = toCount(existing.cnt) + 1;
     else cart.push({ rawName, name, imgSrc, price, cnt: 1, productPageLink, height, radius, material, color, colorSample, colorValue, materialValue });
 
     setCartWithExpiry(cart);
@@ -478,7 +594,8 @@ window.Webflow.push(() => {
   function incrementItem(index) {
     const cart = getCartWithExpiry();
     if (index < 0 || index >= cart.length) return;
-    cart[index].cnt += 1;
+    if (!cart[index] || typeof cart[index] !== "object") return;
+    cart[index].cnt = toCount(cart[index].cnt) + 1;
     setCartWithExpiry(cart);
     renderCart();
     updateGlobalCartQuantity();
@@ -487,7 +604,8 @@ window.Webflow.push(() => {
   function decrementItem(index) {
     const cart = getCartWithExpiry();
     if (index < 0 || index >= cart.length) return;
-    if (cart[index].cnt > 1) cart[index].cnt -= 1;
+    const current = cart[index] && typeof cart[index] === "object" ? toCount(cart[index].cnt) : 0;
+    if (current > 1) cart[index].cnt = current - 1;
     else cart.splice(index, 1);
     setCartWithExpiry(cart);
     renderCart();
@@ -523,7 +641,6 @@ window.Webflow.push(() => {
 
     if (!container) return;
     container.innerHTML = "";
-    let total = 0;
 
     if (cart.length === 0) {
       container.innerHTML += `
@@ -535,66 +652,14 @@ window.Webflow.push(() => {
       if (cartBottom) cartBottom.style.display = "none";
       closeOpenCartModal();
     } else {
-      cart.forEach((item, index) => {
-        const itemTotal = item.price * item.cnt;
-        total += itemTotal;
-
-        const height = item.height || "";
-        const radius = item.radius || "";
-
-        const materialBlock = item.material
-          ? `<div>|</div><div class="cart-product-material-wr flex-wrap"><div>${item.material}</div></div>`
-          : "";
-
-        // Посилання на товар із вибраним варіантом (старі позиції без colorValue/materialValue — як було)
-        const productHref = escapeHtml(safeHref(buildProductVariantUrl(item.productPageLink, item.colorValue, item.materialValue)));
-
-        container.innerHTML += `
-          <div class="summary-product" data-index="${index}">
-            <a class="sum-image-wrap" href="${productHref}">
-              <img src="${item.imgSrc}" loading="lazy" alt="" class="product-min-image">
-            </a>
-            <div class="sum-info">
-              <div class="sum-col">
-                <div class="sum-product-name">${item.name}</div>
-                <div class="cart-product-info flex-wrap">
-                  <div class="flex-wrap">
-                    <div class="cart-product-color">
-                      <img src="${item.colorSample}" class="cart-product-img"/>
-                    </div>
-                    <div class="cart-product-size-wr flex-wrap">
-                      <div class="cart-product-height">${height}</div>
-                      <div class="cart-product-size-text">х</div>
-                      <div class="cart-product-radius">${radius}</div>
-                    </div>
-                    <div>CM</div>
-                  </div>
-                  ${materialBlock}
-                </div>
-              </div>
-              <div class="sum-col is-02">
-                <div class="flex-wrap">
-                  <div class="quantity-wrap">
-                    <div class="minus-btn"><div>-</div></div>
-                    <p class="cart-quantity-text">
-                      (
-                      <span class="quantity">${item.cnt}</span>
-                      )
-                    </p>
-                    <div class="plus-btn"><div>+</div></div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        `;
-      });
+      // один запис у innerHTML; data-index = індекс у масиві localStorage
+      container.innerHTML = cart.map((item, index) => buildCartItemHtml(item, index)).join("");
 
       if (cartBottom) cartBottom.style.display = "block";
     }
 
     const checkoutPriceEl = document.querySelector(".checkout-cost");
-    if (checkoutPriceEl) checkoutPriceEl.textContent = `${Math.round(total * 100) / 100}`;
+    if (checkoutPriceEl) checkoutPriceEl.textContent = `${cartTotal(cart)}`;
   }
 
   function updateGlobalCartQuantity() {
@@ -812,9 +877,9 @@ window.Webflow.push(() => {
       return;
     }
 
-    const wfpPayload = buildWfpPayload(cart);
-
     try {
+      // payload усередині try: будь-яка помилка повертає кнопку зі стану «Обробка...»
+      const wfpPayload = buildWfpPayload(cart);
       const res = await fetchWithRetry(CHECKOUT_ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

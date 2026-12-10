@@ -87,16 +87,9 @@ describe("cartItemCount", () => {
     expect(utils.cartItemCount([{ cnt: 0 }, { cnt: 2 }])).toBe(2);
   });
 
-  it("ігнорує рядок, NaN, Infinity, від'ємне й дробове cnt", () => {
-    const cart = [
-      { cnt: 2 },
-      { cnt: "3" },
-      { cnt: NaN },
-      { cnt: Infinity },
-      { cnt: -4 },
-      { cnt: 1.5 },
-    ];
-    expect(utils.cartItemCount(cart)).toBe(2);
+  it("одна нормалізація toCount: числовий рядок і дробове рахуються, NaN/Infinity/від'ємне -> 0", () => {
+    const cart = [{ cnt: 2 }, { cnt: "3" }, { cnt: NaN }, { cnt: Infinity }, { cnt: -4 }, { cnt: 1.5 }];
+    expect(utils.cartItemCount(cart)).toBe(2 + 3 + 1);
   });
 
   it("ігнорує null-позиції та позиції без cnt", () => {
@@ -429,5 +422,178 @@ describe("resolveProductPageLink + safeHref (protocol-relative)", () => {
     expect(utils.safeHref("/\\evil.example/x")).toBe("#");
     expect(utils.safeHref("\\\\evil.example")).toBe("#");
     expect(utils.safeHref("/products/a")).toBe("/products/a");
+  });
+});
+
+describe("safeImgSrc", () => {
+  it("http(s) і відносні шляхи проходять", () => {
+    expect(utils.safeImgSrc("https://cdn.x/a.jpg")).toBe("https://cdn.x/a.jpg");
+    expect(utils.safeImgSrc("/img/a.jpg")).toBe("/img/a.jpg");
+    expect(utils.safeImgSrc("img/a.jpg")).toBe("img/a.jpg");
+  });
+
+  it("небезпечне, порожнє й нерядкове -> порожній рядок", () => {
+    ["javascript:alert(1)", " JaVa\tScript:alert(1)", "data:text/html,<b>", "vbscript:x", "//evil.io/a.png", "/\\evil.io", "#", "", "  "].forEach(
+      (value) => expect(utils.safeImgSrc(value)).toBe("")
+    );
+    [null, undefined, 5, {}, ["a"], true].forEach((value) => expect(utils.safeImgSrc(value)).toBe(""));
+  });
+});
+
+describe("toText / toSafeNumber / toCount", () => {
+  it("toText: лише рядки й скінченні числа", () => {
+    expect(utils.toText("Стіл & 'Рае'")).toBe("Стіл & 'Рае'");
+    expect(utils.toText(5)).toBe("5");
+    [null, undefined, {}, [], true, NaN, Infinity].forEach((v) => expect(utils.toText(v)).toBe(""));
+  });
+
+  it("toSafeNumber: числа й числові рядки, решта -> 0", () => {
+    expect(utils.toSafeNumber(12.5)).toBe(12.5);
+    expect(utils.toSafeNumber("12.5")).toBe(12.5);
+    [null, undefined, "", "abc", {}, [], NaN, Infinity].forEach((v) => expect(utils.toSafeNumber(v)).toBe(0));
+  });
+
+  it("toCount: ціле >= 0", () => {
+    expect(utils.toCount(3)).toBe(3);
+    expect(utils.toCount("2")).toBe(2);
+    expect(utils.toCount(2.7)).toBe(2);
+    expect(utils.toCount(-4)).toBe(0);
+    expect(utils.toCount({})).toBe(0);
+  });
+});
+
+describe("cartTotal з недовіреними даними", () => {
+  it("нечислові значення й не-обʼєкти не дають NaN", () => {
+    expect(utils.cartTotal([{ price: 10, cnt: 2 }, null, "x", { price: {}, cnt: 1 }, { price: "5", cnt: "2" }])).toBe(30);
+    expect(utils.cartTotal(null)).toBe(0);
+  });
+});
+
+describe("getCartWithExpiry: items не масив", () => {
+  it("обʼєкт замість масиву -> []", () => {
+    localStorage.setItem(utils.CART_STORAGE_KEY, JSON.stringify({ items: { a: 1 }, savedAt: Date.now() }));
+    expect(utils.getCartWithExpiry()).toEqual([]);
+    localStorage.clear();
+  });
+});
+
+describe("buildCartItemHtml", () => {
+  const goodItem = {
+    name: "Стіл О'Брайен & Co",
+    imgSrc: "https://cdn.x/a.jpg",
+    colorSample: "/s/orange.png",
+    material: "Глянець",
+    color: "Orange Flame",
+    height: "45",
+    radius: "60",
+    cnt: 3,
+    price: 100,
+    productPageLink: "/products/a",
+    colorValue: "Orange Flame",
+    materialValue: "gloss",
+  };
+
+  it("нормальна позиція: структура, класи, кирилиця й апостроф без подвійного екранування", () => {
+    const html = utils.buildCartItemHtml(goodItem, 2);
+    expect(html).toContain('class="summary-product" data-index="2"');
+    expect(html).toContain('href="/products/a?color=orange-flame&amp;material=gloss"');
+    expect(html).toContain('<img src="https://cdn.x/a.jpg" loading="lazy" alt="" class="product-min-image">');
+    expect(html).toContain('<img src="/s/orange.png" class="cart-product-img">');
+    expect(html).toContain('<div class="sum-product-name">Стіл О&#39;Брайен &amp; Co</div>');
+    expect(html).toContain('<div class="cart-product-material-wr flex-wrap"><div>Глянець</div></div>');
+    expect(html).toContain('<span class="quantity">3</span>');
+    ["minus-btn", "plus-btn", "sum-image-wrap", "cart-product-height", "cart-product-radius"].forEach((c) =>
+      expect(html).toContain(c)
+    );
+  });
+
+  // Парсимо як DOM-подібний рядок: жодних сирих небезпечних конструкцій
+  it("шкідливі значення екрануються, небезпечні src відкидаються", () => {
+    const html = utils.buildCartItemHtml(
+      {
+        ...goodItem,
+        name: "<img src=x onerror=alert(1)>",
+        imgSrc: 'x" onerror="alert(1)',
+        colorSample: "data:text/html,<script>alert(1)</script>",
+        material: '"><script>alert(1)</script>',
+        height: "<b>1</b>",
+        radius: { toString: () => "<i>" },
+        productPageLink: 'javascript:alert("x")',
+        cnt: "<u>9</u>",
+      },
+      '"><x>'
+    );
+    expect(html).not.toMatch(/<(script|b|i|u|x)\b/);
+    expect(html).not.toContain("<img src=x");
+    expect(html).toContain('data-index="0"');
+    expect(html).toContain('href="#"');
+    // imgSrc з лапкою — відносний шлях, але лапка екранована, атрибут не виривається
+    expect(html).toContain('src="x&quot; onerror=&quot;alert(1)"');
+    // data: -> без src
+    expect(html).toContain('<img class="cart-product-img">');
+    expect(html).toContain('<span class="quantity">0</span>');
+  });
+
+  it("javascript: у imgSrc -> без src; нерядкові типи й null не падають", () => {
+    const html = utils.buildCartItemHtml({ imgSrc: "javascript:alert(1)", name: null, material: 5, height: {}, radius: [], cnt: null }, 1);
+    expect(html).toContain('<img loading="lazy" alt="" class="product-min-image">');
+    expect(html).toContain('<div class="sum-product-name"></div>');
+    expect(html).toContain("<div>5</div>");
+    expect(() => utils.buildCartItemHtml(null, 0)).not.toThrow();
+    expect(() => utils.buildCartItemHtml("str", 0)).not.toThrow();
+  });
+});
+
+describe("нормалізація кількості: лічильник, сума, рядок узгоджені", () => {
+  it.each([["2", 2], [-5, 0], [1.7, 1]])("cnt=%j -> %i усюди", (cnt, expected) => {
+    const cart = [{ price: 10, cnt }];
+    expect(utils.cartItemCount(cart)).toBe(expected);
+    expect(utils.cartTotal(cart)).toBe(expected * 10);
+    expect(utils.buildCartItemHtml(cart[0], 0)).toContain(`<span class="quantity">${expected}</span>`);
+  });
+});
+
+describe("composeProductName / mapCartToWfpArrays зі сміттям", () => {
+  it("не падає на null, нерядкових полях", () => {
+    expect(utils.composeProductName(null)).toBe("");
+    expect(utils.composeProductName({ name: { a: 1 }, material: "Mat", height: {}, radius: "5" })).toBe("Mat");
+    expect(utils.mapCartToWfpArrays([{ name: "T", price: 1, cnt: "2" }]).productCount).toEqual(["2"]);
+  });
+});
+
+describe("normalizeCartItems", () => {
+  it("відкидає не-обʼєкти, без назви/ціни/кількості; нормалізує price і cnt", () => {
+    const out = utils.normalizeCartItems([
+      null, "x", 5, [], { name: "A", price: "10", cnt: "2" }, { name: "", price: 1, cnt: 1 },
+      { name: "B", price: 0, cnt: 1 }, { name: "C", price: 5, cnt: 0 }, { name: {}, price: 5, cnt: 1 },
+      { name: "D", price: 1.5, cnt: 1.9, extra: "k" },
+    ]);
+    expect(out).toEqual([
+      { name: "A", price: 10, cnt: 2 },
+      { name: "D", price: 1.5, cnt: 1, extra: "k" },
+    ]);
+    expect(utils.normalizeCartItems("nope")).toEqual([]);
+  });
+});
+
+describe("getCartWithExpiry: валідація savedAt й позицій", () => {
+  afterEach(() => localStorage.clear());
+  const put = (items, savedAt) => localStorage.setItem(utils.CART_STORAGE_KEY, JSON.stringify({ items, savedAt }));
+  const good = { name: "A", price: 1, cnt: 1 };
+
+  it("null-позиції відкидаються", () => {
+    put([null, good], Date.now());
+    expect(utils.getCartWithExpiry()).toEqual([good]);
+  });
+
+  it.each(["abc", null, 0, -1, Date.now() + 86400000])("savedAt=%j -> кошик прострочений", (savedAt) => {
+    put([good], savedAt);
+    expect(utils.getCartWithExpiry()).toEqual([]);
+    expect(localStorage.getItem(utils.CART_STORAGE_KEY)).toBeNull();
+  });
+
+  it("JSON null -> []", () => {
+    localStorage.setItem(utils.CART_STORAGE_KEY, "null");
+    expect(utils.getCartWithExpiry()).toEqual([]);
   });
 });

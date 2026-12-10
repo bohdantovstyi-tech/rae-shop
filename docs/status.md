@@ -5,11 +5,9 @@
 
 ## Наступний крок
 
-**Екранування полів позиції в `renderCart`** (`name`, `imgSrc`, `colorSample`, `material`
-тощо — XSS через localStorage): frontend → tester → security. Узгоджено з користувачем.
-
-Далі — вибрати задачу з [prod-checklist.md](prod-checklist.md): блокер проду **серверна
-перевірка цін** (backend); вади кошика з розділу «6. UX» (`.remove-btn`, `renderCart` на `null`).
+Вибрати задачу з [prod-checklist.md](prod-checklist.md): блокер проду **серверна
+перевірка цін** (backend); вада кошика `.remove-btn` з розділу «6. UX» (frontend → tester).
+Знахідки security (середньо/низько) від 2026-12-10 — чекають рішення користувача.
 
 ## В роботі
 
@@ -17,6 +15,10 @@ _Немає._
 
 ## Зроблено
 
+- **2026-12-10** — XSS через localStorage у кошику закрито: `buildCartItemHtml` екранує всі поля,
+  `safeImgSrc` для `src`; `normalizeCartItems` відкидає пошкоджені позиції, невалідний `savedAt`
+  = прострочений кошик, `toCount` усюди, checkout-кнопка не зависає на помилці. tester: FAIL →
+  PASS (коло 2); security: PASS (знахідки середньо/низько — див. рішення користувача).
 - **2026-12-10** — Клік по зображенню позиції в кошику відкриває товар у тій самій комбінації
   (`?color=<slug>&material=<slug>`, скрипт Webflow відновлює вибір). У позиції `colorValue`/
   `materialValue`; порожній `data-product-page` на сторінці товару → `location.pathname`;

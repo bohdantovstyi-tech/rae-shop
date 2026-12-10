@@ -117,7 +117,7 @@
       [dom-hooks.md](dom-hooks.md) її чекають. У харнесі `test/local-preview.html` позицію не
       видалити: «−» зупиняється на 1. Спершу звірити з розміткою Webflow — можливо, кнопка там
       є в іншому місці; далі додати в шаблон або оновити контракт
-- [ ] **`renderCart` падає на пошкодженому кошику.** Позиція `null` у `localStorage` дає
+- [x] **`renderCart` падає на пошкодженому кошику.** Закрито: `normalizeCartItems` у `getCartWithExpiry` (2026-12-10). Позиція `null` у `localStorage` дає
       `TypeError` на `item.price` (`public/app.js`, цикл `cart.forEach` у `renderCart`).
       Відфільтровувати невалідні позиції при читанні кошика (`getCartWithExpiry`) з тестом
 
