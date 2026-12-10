@@ -25,9 +25,32 @@
 | додавати/міняти env-змінні, локальний тунель, деплой | [docs/env.md](docs/env.md) |
 | іти на прод, закривати відкриті пункти | [docs/prod-checklist.md](docs/prod-checklist.md) |
 | міняти DOM-логіку в `app.js` або розмітку в Webflow | [docs/dom-hooks.md](docs/dom-hooks.md) |
+| верстати макет з Figma у Webflow, міняти фронтову логіку | агент `frontend` (Sonnet) — [.claude/agents/frontend.md](.claude/agents/frontend.md) |
+| серверні функції, платіжки, CRM та інші інтеграції | агент `backend` (Opus) — [.claude/agents/backend.md](.claude/agents/backend.md) |
+| перевіряти роботу frontend | агент `tester` (Opus) — [.claude/agents/tester.md](.claude/agents/tester.md) |
+
+### Цикл frontend → tester
+
+Після кожної задачі агента `frontend` головний агент **обов'язково** запускає `tester`
+(новим запуском; звіт frontend — лише як перелік заявленого, не як доказ).
+Вердикт — останній рядок звіту `TESTER_VERDICT: PASS|FAIL`.
+
+- `FAIL` → розділ «На виправлення» дослівно передати тому самому `frontend` (SendMessage),
+  після його звіту знову запустити `tester` з попереднім списком пунктів.
+- Не більше 3 кіл; далі — звіт користувачу з невиправленими пунктами.
+- Користувачу — фінальний результат лише після `PASS`.
+
+Цикл примусово тримають хуки з [.claude/settings.json](.claude/settings.json)
+([.claude/hooks/tester-loop.mjs](.claude/hooks/tester-loop.mjs)): `SubagentStop` записує вердикт
+тестера в `.claude/state/` (у `.gitignore`), `Stop` не дає завершити хід, поки FAIL не передано.
 
 ## Стек
 
+- **Webflow-сайт**: **Rae**, site ID `6a7d7b5c91f46469dc41621b`, staging
+  `https://rae-otsedesign.webflow.io` (власного домену поки немає). Доступний через Webflow MCP —
+  `site_id` брати звідси, без `list_sites`
+- **Макет у Figma**: https://www.figma.com/design/01asojn1ABL8Fm1w1ij8YJ/Rae?node-id=82-3
+  (fileKey `01asojn1ABL8Fm1w1ij8YJ`, nodeId `82:3`)
 - **Хостинг/деплой**: GitHub (`bohdantovstyi-tech/rae-shop`) → Netlify, сайт **rae-shop**
   (`https://rae-shop.netlify.app`); авто-деплой при push у `main`
 - **Бекенд**: Netlify Functions (Node.js, Lambda-формат `export async function handler(event)`)

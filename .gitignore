@@ -27,3 +27,6 @@ deno.lock
 
 # ✅ Playwright MCP (сесійні артефакти дебагу)
 .playwright-mcp/
+
+# ✅ Claude Code: стан циклу frontend → tester (локальний)
+.claude/state/
