@@ -104,6 +104,54 @@ describe("cartItemCount", () => {
   });
 });
 
+describe("normalizeOptionValue", () => {
+  it.each([
+    ["Orange Flame", "orange-flame"],
+    ["  Steel   Blue ", "steel-blue"],
+    ["GLOSS", "gloss"],
+    ["mat", "mat"],
+    [null, ""],
+    [undefined, ""],
+  ])("%j -> %j", (input, expected) => {
+    expect(utils.normalizeOptionValue(input)).toBe(expected);
+  });
+});
+
+describe("pickVariantImage", () => {
+  const candidates = [
+    { color: "steel-blue", material: "gloss", src: "blue-gloss.webp" },
+    { color: "steel-blue", material: "mat", src: "blue-mat.webp" },
+    { color: "orange-flame", material: "gloss", src: "orange-gloss.webp" },
+    { color: "orange-flame", material: "gloss", src: "orange-gloss-dup.webp" },
+  ];
+
+  it("знаходить варіант за кольором і матеріалом з нормалізацією", () => {
+    expect(utils.pickVariantImage(candidates, "Steel Blue", "mat", "fb")).toBe("blue-mat.webp");
+    expect(utils.pickVariantImage(candidates, " orange flame ", "GLOSS", "fb")).toBe("orange-gloss.webp");
+  });
+
+  it("при дублікатах бере перший у порядку DOM", () => {
+    expect(utils.pickVariantImage(candidates, "orange-flame", "gloss", "fb")).toBe("orange-gloss.webp");
+  });
+
+  it("не плутає матеріали одного кольору", () => {
+    expect(utils.pickVariantImage(candidates, "steel-blue", "gloss", "fb")).toBe("blue-gloss.webp");
+  });
+
+  it("фолбек: немає збігу, порожній вибір, немає кандидатів", () => {
+    expect(utils.pickVariantImage(candidates, "core-black", "gloss", "fb")).toBe("fb");
+    expect(utils.pickVariantImage(candidates, "", "gloss", "fb")).toBe("fb");
+    expect(utils.pickVariantImage(candidates, "steel-blue", "", "fb")).toBe("fb");
+    expect(utils.pickVariantImage([], "steel-blue", "gloss", "fb")).toBe("fb");
+    expect(utils.pickVariantImage(undefined, "steel-blue", "gloss", "fb")).toBe("fb");
+  });
+
+  it("пропускає кандидатів без src", () => {
+    const list = [{ color: "a", material: "b", src: "" }, { color: "a", material: "b", src: "ok.webp" }];
+    expect(utils.pickVariantImage(list, "a", "b", "fb")).toBe("ok.webp");
+  });
+});
+
 describe("composeProductName", () => {
   it("вшиває матеріал, колір і розмір", () => {
     const item = { name: "Table", material: "Oak", color: "Black", height: "75", radius: "90" };

@@ -65,6 +65,31 @@ function cartItemCount(cart) {
   }, 0);
 }
 
+// Нормалізація значення опції (колір/матеріал) — та сама, що в inline-скрипті
+// Products Template у Webflow: trim, lowercase, пробіли -> "-".
+// "Orange Flame" -> "orange-flame". null/undefined -> "".
+function normalizeOptionValue(value) {
+  return String(value ?? "").trim().toLowerCase().replace(/\s+/g, "-");
+}
+
+// Зображення варіанта: перший кандидат {color, material, src}, у якого нормалізовані
+// color і material збігаються з вибраними. Немає збігу, порожній вибір або порожній src
+// -> fallback. Кандидати йдуть у порядку DOM, тож «перший» = головне зображення.
+function pickVariantImage(candidates, color, material, fallback) {
+  const wantedColor = normalizeOptionValue(color);
+  const wantedMaterial = normalizeOptionValue(material);
+  if (!wantedColor || !wantedMaterial || !Array.isArray(candidates)) return fallback;
+
+  const match = candidates.find(
+    (candidate) =>
+      candidate &&
+      candidate.src &&
+      normalizeOptionValue(candidate.color) === wantedColor &&
+      normalizeOptionValue(candidate.material) === wantedMaterial
+  );
+  return match ? match.src : fallback;
+}
+
 function composeProductName(item) {
   const size = item.height && item.radius ? `${item.height}x${item.radius} CM` : "";
   const parts = [item.name, item.material, item.color, size].filter(Boolean);
@@ -189,6 +214,8 @@ window.RaeCartUtils = Object.freeze({
   toMoney,
   cartTotal,
   cartItemCount,
+  normalizeOptionValue,
+  pickVariantImage,
   composeProductName,
   mapCartToWfpArrays,
   unixSeconds,
@@ -220,68 +247,59 @@ window.Webflow.push(() => {
   // СТОРІНКА ТОВАРУ
   // ==============================
   const isProductPage = !!document.querySelector('.product');
-  const materialInputs = document.querySelectorAll('input[name="product-material"]')
-  const colorInputs = document.querySelectorAll('input[name="product-color"]')
+  const materialInputs = document.querySelectorAll('input[name="product-material"]');
+  const colorInputs = document.querySelectorAll('input[name="product-color"]');
 
-  if (isProductPage && materialInputs.length) {
-    materialInputs.forEach((input, index) => {
-        input.addEventListener('change', () => {
-          const selectedMaterial = input.dataset.material;
-          console.log("Selected material:", selectedMaterial);
-
-          // Спільний контейнер продукту
-          const wrapper = input.closest('[data-item="product-wrapper"]');
-          if (!wrapper) {
-              console.warn('⚠️ Не знайдено картку продукту');
-              return;
-          }
-
-          const productEl = wrapper.querySelector('.product');
-          if (productEl) {
-              productEl.setAttribute('data-product-material', selectedMaterial);
-              console.log("✅ Встановлено в .product:", productEl.dataset.productMaterial);
-          } else {
-              console.warn('⚠️ Не знайдено .product всередині мерчу!');
-          }
-        });
-
-        if(index === 0){
-            input.checked = true;
-            input.dispatchEvent(new Event('change'));
-        }
-    });
+  // data-product-* на .product — лише запасний варіант: чужий inline-скрипт сторінки
+  // відновлює вибір (URL/sessionStorage) через input.checked БЕЗ події change, тож
+  // атрибути можуть відставати. Джерело правди в момент додавання — :checked.
+  function syncProductAttrs(input) {
+    const productEl = input.closest('[data-item="product-wrapper"]')?.querySelector('.product');
+    if (!productEl) {
+      console.warn('Не знайдено .product для радіо', input.name);
+      return;
+    }
+    if (input.name === 'product-material') {
+      productEl.setAttribute('data-product-material', input.dataset.material ?? '');
+    } else {
+      productEl.setAttribute('data-product-color', input.dataset.color ?? '');
+      productEl.setAttribute('data-product-color-sample', input.dataset.colorSample || '');
+    }
   }
 
-  if (isProductPage && colorInputs.length) {
-    colorInputs.forEach((input, index) => {
-      input.addEventListener('change', () => {
-        const selectedColor = input.dataset.color;
-        console.log("Selected color:", selectedColor);
-
-        // Спільний контейнер продукту
-        const wrapper = input.closest('[data-item="product-wrapper"]');
-        if (!wrapper) {
-            console.warn('⚠️ Не знайдено картку продукту');
-            return;
-        }
-
-        const productEl = wrapper.querySelector('.product');
-        if (productEl) {
-            productEl.setAttribute('data-product-color', selectedColor);
-            const sampleUrl = input.dataset.colorSample || "";
-            productEl.setAttribute('data-product-color-sample', sampleUrl);
-            console.log("✅ Встановлено в .product:", productEl.dataset.productColor, sampleUrl);
-        } else {
-            console.warn('⚠️ Не знайдено .product!');
-        }
-      });
-
-      if(index === 0){
-          input.checked = true;
-          input.dispatchEvent(new Event('change'));
-      }
+  function bindOptionInputs(inputs) {
+    inputs.forEach((input) => {
+      input.addEventListener('change', () => syncProductAttrs(input));
     });
+    // Нічого не позначено -> вмикаємо перший; позначене не чіпаємо (його могли
+    // відновити з URL/sessionStorage), лише синхронізуємо запасні атрибути.
+    const checked = Array.from(inputs).find((input) => input.checked);
+    if (checked) {
+      syncProductAttrs(checked);
+    } else {
+      inputs[0].checked = true;
+      inputs[0].dispatchEvent(new Event('change', { bubbles: true }));
+    }
   }
+
+  if (isProductPage && materialInputs.length) bindOptionInputs(materialInputs);
+  if (isProductPage && colorInputs.length) bindOptionInputs(colorInputs);
+
+  // Зображення варіантів: .product-images-list [data-color][data-material] (на самому
+  // <img> або на обгортці з <img>). Дублікати слайдів Swiper (loop) пропускаємо.
+  function collectVariantImages() {
+    const nodes = document.querySelectorAll('.product-images-list [data-color][data-material]');
+    const candidates = [];
+    nodes.forEach((node) => {
+      if (node.closest('.swiper-slide-duplicate')) return;
+      const img = node.tagName === 'IMG' ? node : node.querySelector('img');
+      const src = img?.getAttribute('src');
+      if (!src) return;
+      candidates.push({ color: node.dataset.color, material: node.dataset.material, src });
+    });
+    return candidates;
+  }
+
   // ==============================
   // ДОДАВАННЯ / ІНКРЕМЕНТ / ДЕКРЕМЕНТ / ВИДАЛЕННЯ
   // ==============================
@@ -293,19 +311,34 @@ window.Webflow.push(() => {
     }
 
     const rawName = product.dataset.name;
-    const imgSrc = product.dataset.imgSrc;
     const productPageLink = product.dataset.productPage;
     const rawPrice = product.dataset.price || "";
     const price = parsePrice(rawPrice);
 
-    const rawHeight = product.dataset.productHeight;
-    const height = !rawHeight || rawHeight === "undefined" || rawHeight === "null" ? "" : rawHeight;
-    const rawRadius = product.dataset.productRadius;
-    const radius = !rawRadius || rawRadius === "undefined" || rawRadius === "null" ? "" : rawRadius;
-    const rawMaterial = product.dataset.productMaterial;
-    const material = !rawMaterial || rawMaterial === "undefined" || rawMaterial === "null" ? "" : rawMaterial;
-    const color = product.dataset.productColor;
-    const colorSample = product.dataset.productColorSample;
+    const cleanOption = (raw) => (!raw || raw === "undefined" || raw === "null" ? "" : raw);
+    const height = cleanOption(product.dataset.productHeight);
+    const radius = cleanOption(product.dataset.productRadius);
+
+    // Колір і матеріал — з позначених радіо в момент кліку; data-product-* — запасний
+    // варіант (картки каталогу без радіо). Для зіставлення із зображеннями беремо атрибут value
+    // інпута: він збігається зі slug у data-color/data-material зображень (getAttribute, бо
+    // властивість .value радіо без атрибута дає "on"). У кошик і лист іде читабельне
+    // dataset-значення.
+    const scope = product.closest('[data-item="product-wrapper"]') || product;
+    const checkedColor = scope.querySelector('input[name="product-color"]:checked');
+    const checkedMaterial = scope.querySelector('input[name="product-material"]:checked');
+
+    const material = cleanOption(checkedMaterial ? checkedMaterial.dataset.material || checkedMaterial.getAttribute('value') : product.dataset.productMaterial);
+    const color = cleanOption(checkedColor ? checkedColor.dataset.color || checkedColor.getAttribute('value') : product.dataset.productColor);
+    const colorSample = checkedColor ? checkedColor.dataset.colorSample || "" : product.dataset.productColorSample;
+
+    // Мініатюра = головне зображення вибраного варіанта; немає такого -> data-img-src
+    const imgSrc = pickVariantImage(
+      collectVariantImages(),
+      checkedColor ? checkedColor.getAttribute('value') || checkedColor.dataset.color : "",
+      checkedMaterial ? checkedMaterial.getAttribute('value') || checkedMaterial.dataset.material : "",
+      product.dataset.imgSrc
+    );
 
     if (!rawName || Number.isNaN(price)) {
       console.warn("addToCart: відсутня назва або невалідна ціна в data-* атрибутах", { rawName, rawPrice });
