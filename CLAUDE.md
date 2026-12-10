@@ -28,6 +28,7 @@
 | верстати макет з Figma у Webflow, міняти фронтову логіку | агент `frontend` (Sonnet) — [.claude/agents/frontend.md](.claude/agents/frontend.md) |
 | серверні функції, платіжки, CRM та інші інтеграції | агент `backend` (Opus) — [.claude/agents/backend.md](.claude/agents/backend.md) |
 | перевіряти роботу frontend | агент `tester` (Opus) — [.claude/agents/tester.md](.claude/agents/tester.md) |
+| перевіряти безпеку: платежі, колбек, замовлення, дані покупців, CORS, секрети | агент `security` (Opus) — [.claude/agents/security.md](.claude/agents/security.md) |
 | планувати й координувати роботу агентів, продовжувати з минулої сесії | команда `/tech-lead [задача]` — [.claude/skills/tech-lead/SKILL.md](.claude/skills/tech-lead/SKILL.md), статус — [docs/status.md](docs/status.md) |
 
 ### Цикл frontend → tester
