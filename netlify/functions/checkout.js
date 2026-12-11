@@ -1,18 +1,22 @@
 // Netlify Function: WayForPay Purchase (offline-first — fallback to form POST)
-// Важливо: merchantAccount / merchantDomainName / secret приходять лише з бекенду
-// (env або sandbox-дефолти з wfp-config.js), ніколи з клієнтського payload!
+// Важливо: merchantAccount / merchantDomainName / secret / orderReference / apiVersion /
+// serviceUrl / returnUrl визначає лише бекенд (env, sandbox-дефолти з wfp-config.js
+// або генерація тут). Клієнтські значення цих полів мовчки ігноруються, без 400:
+// старий app.js може ще якийсь час лишатися в кеші браузера й слати їх.
 
 import { validateWfpPayload } from "./utils/validate-wfp.js";
 import { buildPurchaseBaseString, hmacMd5Hex } from "./utils/wfp-signature.js";
 import { resolveWfpConfig } from "./utils/wfp-config.js";
+import { generateOrderReference } from "./utils/order-reference.js";
+import { saveOrderWithUniqueReference } from "./utils/order-store.js";
+import { getCorsHeaders } from "./utils/cors.js";
+
+// Таймаут запиту до WFP: менший за таймаут функції Netlify (10 с) і за таймаут спроби
+// на фронті (10 с), щоб встигнути віддати fallback-форму
+const WFP_OFFLINE_TIMEOUT_MS = 8000;
 
 export async function handler(event) {
-  const allowOrigin = process.env.CORS_ALLOWED_ORIGIN || "*";
-  const cors = {
-    "Access-Control-Allow-Origin": allowOrigin,
-    "Access-Control-Allow-Headers": "Content-Type",
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-  };
+  const cors = getCorsHeaders(event);
   if (event.httpMethod === "OPTIONS") {
     return { statusCode: 200, headers: cors, body: "" };
   }
@@ -32,32 +36,39 @@ export async function handler(event) {
       };
     }
 
-    // ---- серверні значення мерчанта: env, з fallback на sandbox у тестовому режимі.
+    // ---- серверні значення мерчанта: env, з fallback на sandbox лише при WFP_TEST_MODE=true.
     // Той самий wfp-config, що й у wfp-callback.js — інакше підписи розійдуться.
     const {
       merchantAccount: MERCHANT_ACCOUNT,
       merchantDomain: MERCHANT_DOMAIN,
       secretKey: SECRET,
       usingSandboxDefaults,
+      missingVars,
     } = resolveWfpConfig();
 
-    if (!MERCHANT_ACCOUNT || !MERCHANT_DOMAIN || !SECRET) {
-      return {
-        statusCode: 500,
-        headers: cors,
-        body: JSON.stringify({ error: "Missing env vars: WFP_MERCHANT_ACCOUNT / WFP_MERCHANT_DOMAIN / WFP_SECRET_KEY (or WFP_TEST_SECRET_KEY)" })
-      };
+    // Назви змінних — лише в лог; клієнту загальна помилка без деталей конфігурації
+    if (missingVars.length > 0) {
+      console.error(`[checkout] Missing WFP env vars (live mode): ${missingVars.join(", ")}`);
+      return { statusCode: 500, headers: cors, body: JSON.stringify({ error: "Checkout failed" }) };
     }
 
-    // Гучний слід у логах: якщо це побачити на проді — env-змінні не доїхали
-    // в Netlify, і платежі йдуть через пісочницю замість реального мерчанта.
+    // Слід у логах: сюди потрапляємо лише при WFP_TEST_MODE=true без власного
+    // тестового ключа. Якщо це видно на проді — там виставлено тестовий режим.
     if (usingSandboxDefaults) {
-      console.warn("[checkout] WayForPay sandbox defaults in use — no WFP_SECRET_KEY configured");
+      console.warn("[checkout] WayForPay sandbox defaults in use (WFP_TEST_MODE=true)");
+    }
+
+    // serviceUrl / returnUrl — лише з env, щоб клієнт не міг перенаправити колбек на свій
+    // сервер. У live відсутній WFP_SERVICE_URL уже відсічено вище (missingVars → 500);
+    // у тестовому режимі оплату не блокуємо, лише попереджаємо.
+    const serviceUrl = process.env.WFP_SERVICE_URL || "";
+    const returnUrl = process.env.WFP_RETURN_URL || "";
+    if (!serviceUrl) {
+      console.warn("[checkout] WFP_SERVICE_URL is not set — WFP callback (and Brevo email) will not fire");
     }
 
     // ---- Мінімальна валідація payload (окрім merchant-полів, які ми перезапишемо)
     const required = [
-      "orderReference",
       "orderDate",
       "amount",
       "currency",
@@ -94,22 +105,37 @@ export async function handler(event) {
       };
     }
 
-    // ---- Серверний baseline полів (перезаписуємо потенційно клієнтські значення)
+    // ---- Номер замовлення генерує сервер (клієнтський wfp.orderReference ігнорується)
+    // і одразу зберігає товари (з конфігураціями з composeProductName) у Blobs зі статусом
+    // pending. Номер, що вже є в сховищі, → новий (onlyIfNew). Якщо сховище недоступне,
+    // оплату не блокуємо: номер без перевірки на збіг, а лист піде без товарів зі сховища
+    let orderReference;
+    try {
+      orderReference = await saveOrderWithUniqueReference(event, wfp, generateOrderReference);
+    } catch (e) {
+      console.error("Order store write failed (checkout), continuing without it:", e);
+      orderReference = generateOrderReference();
+    }
+
+    // ---- Серверний baseline полів. merchant-поля й apiVersion — лише серверні,
+    // клієнтські значення не читаємо
     const baseFields = {
       merchantAccount: MERCHANT_ACCOUNT,
-      merchantAuthType: wfp.merchantAuthType || "SimpleSignature",
+      merchantAuthType: "SimpleSignature",
       merchantDomainName: MERCHANT_DOMAIN,
-      merchantTransactionType: wfp.merchantTransactionType || "AUTO",
-      merchantTransactionSecureType: wfp.merchantTransactionSecureType || "AUTO",
-      apiVersion: wfp.apiVersion || "1",
+      merchantTransactionType: "AUTO",
+      merchantTransactionSecureType: "AUTO",
+      // apiVersion 2: колбек містить deliveryName/deliveryPhone/deliveryAddress, clientName, products
+      apiVersion: "2",
       language: wfp.language || "EN",
       defaultPaymentSystem: wfp.defaultPaymentSystem || "card",
 
+      orderReference,
+
       // Обов'язкові з клієнта
-      orderReference: String(wfp.orderReference),
       orderDate: String(wfp.orderDate), // UNIX seconds
       amount: String(wfp.amount),       // "N.NN"
-      currency: String(wfp.currency),   // "UAH" | "USD" | "EUR", якщо ввімкнено в кабінеті
+      currency: String(wfp.currency),   // лише "USD" — інше вже відсічено validateWfpPayload (400)
     };
 
     // ---- Підпис (HMAC_MD5). serviceUrl/returnUrl у нього НЕ входять.
@@ -152,12 +178,9 @@ export async function handler(event) {
       if (wfp[k] != null && wfp[k] !== "") optionalFields[k] = String(wfp[k]);
     }
 
-    // ---- serviceUrl / returnUrl: env має пріоритет над клієнтом.
-    // Клієнт не повинен мати змоги перенаправити callback про оплату на свій сервер.
-    const serviceUrl = process.env.WFP_SERVICE_URL || wfp.serviceUrl || "";
-    const returnUrl  = process.env.WFP_RETURN_URL  || wfp.returnUrl  || "";
-    if (serviceUrl) optionalFields.serviceUrl = String(serviceUrl);
-    if (returnUrl) optionalFields.returnUrl = String(returnUrl);
+    // ---- serviceUrl / returnUrl — визначені вище лише з env
+    if (serviceUrl) optionalFields.serviceUrl = serviceUrl;
+    if (returnUrl) optionalFields.returnUrl = returnUrl;
 
     // ---- Фінальний payload для запиту
     const payload = {
@@ -165,7 +188,11 @@ export async function handler(event) {
       merchantSignature,
     };
 
-    // ---- OFFLINE спроба (JSON-відповідь з URL)
+    // ---- OFFLINE спроба (JSON-відповідь з URL).
+    // Fallback-форма (з merchantSignature у відповіді) — ЛИШЕ коли WFP недосяжний (мережа,
+    // таймаут). Якщо WFP відповів, але без url — це явна відмова (невалідні поля, підпис):
+    // форма дала б ту саму відмову, а підпис у відповіді — зайвий матеріал для підробок
+    // (див. «оракул підпису» в docs/wayforpay.md). Тоді 502 без деталей.
     const form = new URLSearchParams();
     Object.entries({ ...payload, ...optionalFields }).forEach(([k, v]) => form.append(k, v));
     (wfp.productName || []).forEach((v) => form.append("productName[]", String(v)));
@@ -173,6 +200,8 @@ export async function handler(event) {
     (wfp.productCount || []).forEach((v) => form.append("productCount[]", String(v)));
 
     let offlineJson = null;
+    let wfpReachable = false;
+    let wfpHttpStatus = 0;
     try {
       const r = await fetch("https://secure.wayforpay.com/pay?behavior=offline", {
         method: "POST",
@@ -181,10 +210,24 @@ export async function handler(event) {
           Accept: "application/json",
         },
         body: form.toString(),
+        signal: AbortSignal.timeout(WFP_OFFLINE_TIMEOUT_MS),
       });
+      wfpReachable = true;
+      wfpHttpStatus = r.status;
       offlineJson = await r.json().catch(() => null);
     } catch (e) {
-      console.warn("WayForPay offline request failed:", e);
+      console.warn("WayForPay offline request failed (network/timeout), using form fallback:", e?.name || e);
+    }
+
+    if (wfpReachable && !offlineJson?.url) {
+      // Причина від WFP — у лог (обрізана), клієнту — загальна помилка
+      console.error("[checkout] WayForPay rejected offline request", {
+        orderReference,
+        httpStatus: wfpHttpStatus,
+        reasonCode: String(offlineJson?.reasonCode ?? "").slice(0, 16),
+        reason: String(offlineJson?.reason ?? "").slice(0, 120),
+      });
+      return { statusCode: 502, headers: cors, body: JSON.stringify({ error: "Checkout failed" }) };
     }
 
     if (offlineJson && offlineJson.url) {
@@ -195,12 +238,13 @@ export async function handler(event) {
           success: true,
           provider: "wayforpay",
           mode: "offline",
+          orderReference,
           payUrl: offlineJson.url,
         }),
       };
     }
 
-    // ---- Fallback: фронт відправить звичайну форму POST на платіжну сторінку
+    // ---- Fallback (WFP недосяжний): фронт відправить звичайну форму POST на платіжну сторінку
     const fieldsForForm = {
       ...payload,
       ...optionalFields,
@@ -216,6 +260,7 @@ export async function handler(event) {
         success: true,
         provider: "wayforpay",
         mode: "form",
+        orderReference,
         wfp: {
           actionUrl: "https://secure.wayforpay.com/pay",
           fields: fieldsForForm,
@@ -223,7 +268,8 @@ export async function handler(event) {
       }),
     };
   } catch (err) {
+    // Деталі помилки — лише в лог; клієнту загальне повідомлення
     console.error("WFP checkout error:", err);
-    return { statusCode: 500, headers: cors, body: JSON.stringify({ error: err.message }) };
+    return { statusCode: 500, headers: cors, body: JSON.stringify({ error: "Checkout failed" }) };
   }
 }

@@ -3,8 +3,9 @@ import { validateWfpPayload } from "./validate-wfp.js";
 
 // Базовий валідний payload: 100.00 × 2 = 200.00
 const validPayload = () => ({
+  orderDate: 1700000000,
   amount: "200.00",
-  currency: "UAH",
+  currency: "USD",
   productName: ["Aria, Oak, Black, 45x60 CM"],
   productPrice: ["100.00"],
   productCount: ["2"],
@@ -24,7 +25,15 @@ describe("validateWfpPayload", () => {
 
   it("відхиляє невідому валюту й перелічує дозволені", () => {
     expect(validateWfpPayload({ ...validPayload(), currency: "PLN" }))
-      .toContain("currency must be one of: UAH, USD, EUR");
+      .toContain("currency must be one of: USD");
+  });
+
+  it("приймає лише USD: UAH і EUR з тією ж сумою відхиляються", () => {
+    // Аудит: UAH із сумою в доларах дав би оплату в ~40 разів меншу
+    for (const currency of ["UAH", "EUR", "usd", "", undefined]) {
+      expect(validateWfpPayload({ ...validPayload(), currency }))
+        .toContain("currency must be one of: USD");
+    }
   });
 
   it("відхиляє відʼємну ціну із зазначенням індексу", () => {
@@ -52,7 +61,25 @@ describe("validateWfpPayload", () => {
   it("порожні масиви товарів дають розходження суми (pricesSum = 0)", () => {
     // Зафіксовано як поточна поведінка: окремої помилки "кошик порожній" немає,
     // порожній кошик відсікається розбіжністю amount із нульовою сумою позицій.
-    expect(validateWfpPayload({ amount: "100", currency: "UAH", productPrice: [], productCount: [] }))
+    expect(validateWfpPayload({ orderDate: 1700000000, amount: "100", currency: "USD", productPrice: [], productCount: [] }))
       .toEqual(["amount does not match sum(productPrice × productCount)"]);
+  });
+
+  it("відхиляє \";\" у productName (зсув полів у рядку підпису)", () => {
+    expect(validateWfpPayload({ ...validPayload(), productName: ["Approved;1"] }))
+      .toContain('productName[0] must not contain ";"');
+  });
+
+  it("відхиляє порожню назву товару", () => {
+    expect(validateWfpPayload({ ...validPayload(), productName: ["  "] }))
+      .toContain("productName[0] must be a non-empty string");
+  });
+
+  it("orderDate — лише unix-секунди", () => {
+    for (const orderDate of ["1700000000;x", "abc", "", undefined, "-1"]) {
+      expect(validateWfpPayload({ ...validPayload(), orderDate }))
+        .toContain("orderDate must be unix seconds");
+    }
+    expect(validateWfpPayload({ ...validPayload(), orderDate: "1700000000" })).toEqual([]);
   });
 });

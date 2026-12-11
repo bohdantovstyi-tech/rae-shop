@@ -69,7 +69,8 @@ export async function sendOrderConfirmationEmail({
     to: { email: to, name: recipientName },
     templateId,
     sender: senderEmail ? { email: senderEmail, name: senderName || undefined } : undefined,
-    // Без deliveryAddress — WFP не повертає адресу доставки в callback
+    // Без deliveryAddress: з apiVersion 2 WFP має повертати адресу в callback, але поля
+    // ще не звірені на реальному колбеку (docs/prod-checklist.md, розділ 1)
     params: {
       orderNumber: orderReference,
       orderDate: formatOrderDate(createdDate),

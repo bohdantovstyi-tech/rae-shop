@@ -4,6 +4,7 @@ import {
   buildCallbackBaseString,
   buildPurchaseBaseString,
   hmacMd5Hex,
+  safeEqual,
 } from "./wfp-signature.js";
 
 describe("buildPurchaseBaseString", () => {
@@ -70,5 +71,21 @@ describe("buildAckBaseString", () => {
   it("складає orderReference;status;time", () => {
     expect(buildAckBaseString("RAE_1", "accept", 1700000000))
       .toBe("RAE_1;accept;1700000000");
+  });
+});
+
+describe("safeEqual", () => {
+  it("однакові рядки — true", () => {
+    expect(safeEqual("abc123", "abc123")).toBe(true);
+  });
+
+  it("різні рядки однакової довжини — false", () => {
+    expect(safeEqual("abc123", "abc124")).toBe(false);
+  });
+
+  it("різна довжина й порожні значення — false без винятку", () => {
+    expect(safeEqual("abc", "abcd")).toBe(false);
+    expect(safeEqual("abc", undefined)).toBe(false);
+    expect(safeEqual("abc", "")).toBe(false);
   });
 });

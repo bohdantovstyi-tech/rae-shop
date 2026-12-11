@@ -38,12 +38,21 @@
   <!-- Товар з повним набором конфігурацій: матеріал, колір, розміри -->
   <div data-item="product-wrapper">
     <div class="config-row">
-      <label><input type="radio" name="product-material" data-material="Oak" /> Oak</label>
-      <label><input type="radio" name="product-material" data-material="Walnut" /> Walnut</label>
+      <label><input type="radio" name="product-material" value="oak" data-material="Дуб" /> Oak</label>
+      <label><input type="radio" name="product-material" value="walnut" data-material="Горіх" /> Walnut</label>
     </div>
     <div class="config-row">
-      <label><input type="radio" name="product-color" data-color="Black" data-color-sample="https://placehold.co/20x20/000000/000000.png" /> Black</label>
-      <label><input type="radio" name="product-color" data-color="Sand" data-color-sample="https://placehold.co/20x20/d9c8a9/d9c8a9.png" /> Sand</label>
+      <label><input type="radio" name="product-color" value="Black" data-color="Black" data-color-sample="https://placehold.co/20x20/000000/000000.png" /> Black</label>
+      <label><input type="radio" name="product-color" value="Sand Beige" data-color="Sand Beige" data-color-sample="https://placehold.co/20x20/d9c8a9/d9c8a9.png" /> Sand Beige</label>
+    </div>
+    <!-- Зображення варіантів як на Products Template: img з data-color (slug) і data-material (= value радіо).
+         Перший елемент — дубль слайда Swiper (loop) із «чужою» картинкою: app.js має його пропустити. -->
+    <div class="product-images-list">
+      <div class="swiper-slide-duplicate"><img data-color="black" data-material="oak" src="https://placehold.co/48x48?text=DUP" alt=""></div>
+      <img data-color="black" data-material="oak" src="https://placehold.co/48x48?text=Black-Oak" alt="">
+      <img data-color="black" data-material="walnut" src="https://placehold.co/48x48?text=Black-Walnut" alt="">
+      <div data-color="sand-beige" data-material="oak"><img src="https://placehold.co/48x48?text=Sand-Oak" alt=""></div>
+      <!-- Sand Beige + Walnut свідомо без зображення: перевірка фолбеку на data-img-src -->
     </div>
     <div class="product"
          data-name="Aria"
@@ -80,7 +89,7 @@
   <dialog id="cart-global-main">
     <h3>Кошик (глобальний)</h3>
     <p>Позиції рендеряться в #cart-container вище — ID у DOM має бути в однині,
-       див. DOM_HOOKS.md.</p>
+       див. docs/dom-hooks.md.</p>
     <button data-cart-global-button="close">Закрити</button>
   </dialog>
 

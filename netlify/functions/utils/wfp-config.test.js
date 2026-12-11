@@ -1,27 +1,37 @@
 import { describe, expect, it } from "vitest";
 import {
   WFP_SANDBOX,
+  findMissingWfpVars,
   isTestMode,
   resolveMerchant,
   resolveWfpConfig,
   resolveWfpSecret,
 } from "./wfp-config.js";
 
+const LIVE_ENV = {
+  WFP_MERCHANT_ACCOUNT: "rae_prod",
+  WFP_MERCHANT_DOMAIN: "rae.example",
+  WFP_SECRET_KEY: "live-key",
+  WFP_SERVICE_URL: "https://rae.example/.netlify/functions/wfp-callback",
+};
+
 describe("isTestMode", () => {
-  it("вмикається явно через WFP_TEST_MODE=true", () => {
+  it("вмикається лише через WFP_TEST_MODE=true", () => {
     expect(isTestMode({ WFP_TEST_MODE: "true", WFP_SECRET_KEY: "live-key" })).toBe(true);
   });
 
-  it("вимикається явно через WFP_TEST_MODE=false навіть без live-ключа", () => {
+  it("WFP_TEST_MODE=false -> live", () => {
     expect(isTestMode({ WFP_TEST_MODE: "false" })).toBe(false);
   });
 
-  it("без прапорця йде в live, якщо заданий WFP_SECRET_KEY", () => {
-    expect(isTestMode({ WFP_SECRET_KEY: "live-key" })).toBe(false);
+  it("на порожньому env -> live, а не пісочниця", () => {
+    expect(isTestMode({})).toBe(false);
   });
 
-  it("без прапорця і без live-ключа падає в пісочницю", () => {
-    expect(isTestMode({})).toBe(true);
+  it("будь-яке інше значення прапорця -> live", () => {
+    expect(isTestMode({ WFP_TEST_MODE: "1" })).toBe(false);
+    expect(isTestMode({ WFP_TEST_MODE: "TRUE" })).toBe(false);
+    expect(isTestMode({ WFP_TEST_MODE: "" })).toBe(false);
   });
 });
 
@@ -36,12 +46,16 @@ describe("resolveWfpSecret", () => {
     expect(resolveWfpSecret({ ...env, WFP_TEST_MODE: "false" })).toBe("live-key");
   });
 
-  it("повертає live-ключ, коли прапорця немає, але live-ключ заданий", () => {
+  it("без прапорця повертає live-ключ", () => {
     expect(resolveWfpSecret(env)).toBe("live-key");
   });
 
-  it("на порожньому env віддає sandbox-секрет із репозиторію", () => {
-    expect(resolveWfpSecret({})).toBe(WFP_SANDBOX.secretKey);
+  it("при WFP_TEST_MODE=true без тестового ключа віддає sandbox-секрет", () => {
+    expect(resolveWfpSecret({ WFP_TEST_MODE: "true" })).toBe(WFP_SANDBOX.secretKey);
+  });
+
+  it("на порожньому env не підставляє sandbox-секрет", () => {
+    expect(resolveWfpSecret({})).toBeUndefined();
   });
 });
 
@@ -53,8 +67,15 @@ describe("resolveMerchant", () => {
     });
   });
 
-  it("у тестовому режимі підставляє sandbox-мерчанта", () => {
+  it("на порожньому env не підставляє sandbox-мерчанта", () => {
     expect(resolveMerchant({})).toEqual({
+      merchantAccount: undefined,
+      merchantDomain: undefined,
+    });
+  });
+
+  it("при WFP_TEST_MODE=true підставляє sandbox-мерчанта", () => {
+    expect(resolveMerchant({ WFP_TEST_MODE: "true" })).toEqual({
       merchantAccount: WFP_SANDBOX.merchantAccount,
       merchantDomain: WFP_SANDBOX.merchantDomain,
     });
@@ -67,34 +88,81 @@ describe("resolveMerchant", () => {
   });
 });
 
+describe("findMissingWfpVars", () => {
+  it("на порожньому env (live) називає всі обов'язкові змінні", () => {
+    expect(findMissingWfpVars({})).toEqual([
+      "WFP_MERCHANT_ACCOUNT",
+      "WFP_MERCHANT_DOMAIN",
+      "WFP_SECRET_KEY",
+      "WFP_SERVICE_URL",
+    ]);
+  });
+
+  it("у live без WFP_SERVICE_URL називає саме його", () => {
+    const { WFP_SERVICE_URL, ...env } = LIVE_ENV;
+    expect(findMissingWfpVars(env)).toEqual(["WFP_SERVICE_URL"]);
+  });
+
+  it("у live називає лише відсутню змінну", () => {
+    const { WFP_MERCHANT_DOMAIN, ...env } = LIVE_ENV;
+    expect(findMissingWfpVars(env)).toEqual(["WFP_MERCHANT_DOMAIN"]);
+  });
+
+  it("порожній рядок вважається відсутньою змінною", () => {
+    expect(findMissingWfpVars({ ...LIVE_ENV, WFP_SECRET_KEY: "" })).toEqual(["WFP_SECRET_KEY"]);
+  });
+
+  it("у live з повним набором нічого не бракує", () => {
+    expect(findMissingWfpVars(LIVE_ENV)).toEqual([]);
+  });
+
+  it("при WFP_TEST_MODE=true нічого не бракує навіть на порожньому env", () => {
+    expect(findMissingWfpVars({ WFP_TEST_MODE: "true" })).toEqual([]);
+  });
+});
+
 describe("resolveWfpConfig", () => {
-  it("на порожньому env віддає повністю робочу sandbox-конфігурацію", () => {
-    expect(resolveWfpConfig({})).toEqual({
+  it("при WFP_TEST_MODE=true без інших змінних віддає робочу sandbox-конфігурацію", () => {
+    expect(resolveWfpConfig({ WFP_TEST_MODE: "true" })).toEqual({
       testMode: true,
       merchantAccount: WFP_SANDBOX.merchantAccount,
       merchantDomain: WFP_SANDBOX.merchantDomain,
       secretKey: WFP_SANDBOX.secretKey,
       usingSandboxDefaults: true,
+      missingVars: [],
     });
   });
 
-  it("не піднімає прапорець sandbox-дефолтів, коли ключ заданий явно", () => {
+  it("на порожньому env -> live без дефолтів і зі списком відсутніх змінних", () => {
+    expect(resolveWfpConfig({})).toEqual({
+      testMode: false,
+      merchantAccount: undefined,
+      merchantDomain: undefined,
+      secretKey: undefined,
+      usingSandboxDefaults: false,
+      missingVars: [
+        "WFP_MERCHANT_ACCOUNT",
+        "WFP_MERCHANT_DOMAIN",
+        "WFP_SECRET_KEY",
+        "WFP_SERVICE_URL",
+      ],
+    });
+  });
+
+  it("не піднімає прапорець sandbox-дефолтів, коли тестовий ключ заданий явно", () => {
     const cfg = resolveWfpConfig({ WFP_TEST_MODE: "true", WFP_TEST_SECRET_KEY: "test-key" });
     expect(cfg.usingSandboxDefaults).toBe(false);
     expect(cfg.secretKey).toBe("test-key");
   });
 
   it("у live-режимі віддає клієнтські значення з env", () => {
-    expect(resolveWfpConfig({
-      WFP_SECRET_KEY: "live-key",
-      WFP_MERCHANT_ACCOUNT: "rae_prod",
-      WFP_MERCHANT_DOMAIN: "rae.example",
-    })).toEqual({
+    expect(resolveWfpConfig(LIVE_ENV)).toEqual({
       testMode: false,
       merchantAccount: "rae_prod",
       merchantDomain: "rae.example",
       secretKey: "live-key",
       usingSandboxDefaults: false,
+      missingVars: [],
     });
   });
 });
