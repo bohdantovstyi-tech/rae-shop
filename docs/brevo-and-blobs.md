@@ -67,8 +67,10 @@ checkout.js          saveOrderWithUniqueReference (onlyIfNew, до 5 номер�
                      → { status: "pending", productName[], productCount[], productPrice[],
                          amount, currency, createdAt }   metadata: { createdAt }
 wfp-callback.js      getOrder (+1 повтор через 2 с)
-  Approved, не sent → лист Brevo → markEmailSent → { status: "sent", sentAt }   (товари стираються)
+  Approved, pending, amount/currency = запису
+                    → лист Brevo → markEmailSent → { status: "sent", sentAt }   (товари стираються)
   Approved, sent    → "order already processed, skipping email"
+  Approved, запису pending немає / сума чи валюта інші → лист не шлеться (warn)
   інші статуси      → запис не змінюється
 cleanup-orders.js    @daily (netlify.toml): видалити все, де metadata.createdAt старше 7 днів
                      або відсутнє
@@ -92,7 +94,9 @@ cleanup-orders.js    @daily (netlify.toml): видалити все, де metada
   і слати лист, лише якщо `modified === true`.
 - **Без env-змінних.** На Netlify Blobs працює автоматично. `netlify dev` використовує локальне
   сховище (`.netlify/blobs-serve/`), окреме від продового.
-- Збій сховища ніде не блокує ні оплату, ні ACK: тоді лист із товарами з колбеку.
+- Збій сховища ніде не блокує ні оплату, ні ACK. Але **лист без запису `pending` не йде**
+  (захист від підроблених колбеків, див. [wayforpay.md](wayforpay.md#захист-від-оракула-підпису)):
+  якщо checkout не записав замовлення або колбек не зміг його прочитати — листа не буде, лише warn.
 
 ### Ручна перевірка «лист рівно один раз»
 
@@ -118,11 +122,13 @@ node scripts/replay-callback.js --email you@example.com [--order RAE_12345678] [
 | Немає `WFP_SERVICE_URL` (тест-режим) | checkout: warn `WFP_SERVICE_URL is not set` |
 | Збіг номера замовлення | warn `Order reference collision, generating a new one` |
 | Сховище недоступне в checkout | error `Order store write failed (checkout), continuing without it` |
-| Невалідний підпис | warn `WFP callback signature mismatch` (expected / got) |
+| Невалідний підпис або формат полів | warn `WFP callback signature mismatch` (`orderReference`, `transactionStatus` обрізані до 64, `signaturePresent`, `invalidFields`; підписів у лозі немає) |
 | Лист надіслано | `Brevo order confirmation email sent` + `messageId` |
 | Повторний колбек | `order already processed, skipping email` |
 | Немає email у колбеку | warn `no customer email in payload, skipping Brevo confirmation` |
-| Запису в Blobs немає | warn `order not found in store, using products from callback` |
+| Запису `pending` у Blobs немає | warn `no pending order in store, skipping email` |
+| Сума/валюта колбеку ≠ запису | warn `amount/currency differ from stored order, skipping email` |
+| WFP відмовив у checkout | error `[checkout] WayForPay rejected offline request` → 502 |
 | Неуспішна оплата | warn `WFP payment failed` (+ `reasonCode`, `reason`) |
 | Повернення | warn `WFP payment refunded/voided` |
 | Помилка Brevo / сховища в колбеку | error `Brevo order confirmation email failed` / `Order store read failed` / `Order store write failed (email sent marker)` |

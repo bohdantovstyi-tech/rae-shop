@@ -39,4 +39,13 @@ describe("maskSensitiveFields", () => {
     expect(maskSensitiveFields(data)).toEqual({ cardPan: "<masked>", authCode: "<hidden>", orderReference: "1" });
     expect(data.cardPan).toBe("41****8217");
   });
+
+  it("ховає підписи merchantSignature і signature", () => {
+    const data = { merchantSignature: "abc123", signature: "def456", orderReference: "1" };
+    expect(maskSensitiveFields(data)).toEqual({
+      merchantSignature: "<hidden>",
+      signature: "<hidden>",
+      orderReference: "1",
+    });
+  });
 });

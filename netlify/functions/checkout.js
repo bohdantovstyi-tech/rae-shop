@@ -11,6 +11,10 @@ import { generateOrderReference } from "./utils/order-reference.js";
 import { saveOrderWithUniqueReference } from "./utils/order-store.js";
 import { getCorsHeaders } from "./utils/cors.js";
 
+// Таймаут запиту до WFP: менший за таймаут функції Netlify (10 с) і за таймаут спроби
+// на фронті (10 с), щоб встигнути віддати fallback-форму
+const WFP_OFFLINE_TIMEOUT_MS = 8000;
+
 export async function handler(event) {
   const cors = getCorsHeaders(event);
   if (event.httpMethod === "OPTIONS") {
@@ -131,7 +135,7 @@ export async function handler(event) {
       // Обов'язкові з клієнта
       orderDate: String(wfp.orderDate), // UNIX seconds
       amount: String(wfp.amount),       // "N.NN"
-      currency: String(wfp.currency),   // "UAH" | "USD" | "EUR", якщо ввімкнено в кабінеті
+      currency: String(wfp.currency),   // лише "USD" — інше вже відсічено validateWfpPayload (400)
     };
 
     // ---- Підпис (HMAC_MD5). serviceUrl/returnUrl у нього НЕ входять.
@@ -184,7 +188,11 @@ export async function handler(event) {
       merchantSignature,
     };
 
-    // ---- OFFLINE спроба (JSON-відповідь з URL)
+    // ---- OFFLINE спроба (JSON-відповідь з URL).
+    // Fallback-форма (з merchantSignature у відповіді) — ЛИШЕ коли WFP недосяжний (мережа,
+    // таймаут). Якщо WFP відповів, але без url — це явна відмова (невалідні поля, підпис):
+    // форма дала б ту саму відмову, а підпис у відповіді — зайвий матеріал для підробок
+    // (див. «оракул підпису» в docs/wayforpay.md). Тоді 502 без деталей.
     const form = new URLSearchParams();
     Object.entries({ ...payload, ...optionalFields }).forEach(([k, v]) => form.append(k, v));
     (wfp.productName || []).forEach((v) => form.append("productName[]", String(v)));
@@ -192,6 +200,8 @@ export async function handler(event) {
     (wfp.productCount || []).forEach((v) => form.append("productCount[]", String(v)));
 
     let offlineJson = null;
+    let wfpReachable = false;
+    let wfpHttpStatus = 0;
     try {
       const r = await fetch("https://secure.wayforpay.com/pay?behavior=offline", {
         method: "POST",
@@ -200,10 +210,24 @@ export async function handler(event) {
           Accept: "application/json",
         },
         body: form.toString(),
+        signal: AbortSignal.timeout(WFP_OFFLINE_TIMEOUT_MS),
       });
+      wfpReachable = true;
+      wfpHttpStatus = r.status;
       offlineJson = await r.json().catch(() => null);
     } catch (e) {
-      console.warn("WayForPay offline request failed:", e);
+      console.warn("WayForPay offline request failed (network/timeout), using form fallback:", e?.name || e);
+    }
+
+    if (wfpReachable && !offlineJson?.url) {
+      // Причина від WFP — у лог (обрізана), клієнту — загальна помилка
+      console.error("[checkout] WayForPay rejected offline request", {
+        orderReference,
+        httpStatus: wfpHttpStatus,
+        reasonCode: String(offlineJson?.reasonCode ?? "").slice(0, 16),
+        reason: String(offlineJson?.reason ?? "").slice(0, 120),
+      });
+      return { statusCode: 502, headers: cors, body: JSON.stringify({ error: "Checkout failed" }) };
     }
 
     if (offlineJson && offlineJson.url) {
@@ -220,7 +244,7 @@ export async function handler(event) {
       };
     }
 
-    // ---- Fallback: фронт відправить звичайну форму POST на платіжну сторінку
+    // ---- Fallback (WFP недосяжний): фронт відправить звичайну форму POST на платіжну сторінку
     const fieldsForForm = {
       ...payload,
       ...optionalFields,

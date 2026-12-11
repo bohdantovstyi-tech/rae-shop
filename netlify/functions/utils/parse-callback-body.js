@@ -67,11 +67,14 @@ export function parseCallbackBody(event, { debug = false } = {}) {
   return Object.keys(query).length > 0 ? query : {};
 }
 
-// Для DEBUG-логів: без даних картки
+// Для DEBUG-логів: без даних картки й без підписів (merchantSignature/signature —
+// валідний HMAC для цього тіла; у логах він не потрібен для дебагу і небезпечний)
 export function maskSensitiveFields(data) {
   const safe = { ...data };
   if (safe.cardPan) safe.cardPan = "<masked>";
   if (safe.authCode) safe.authCode = "<hidden>";
   if (safe.recToken) safe.recToken = "<hidden>";
+  if (safe.merchantSignature) safe.merchantSignature = "<hidden>";
+  if (safe.signature) safe.signature = "<hidden>";
   return safe;
 }
