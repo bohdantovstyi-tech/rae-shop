@@ -15,6 +15,15 @@ _Немає._
 
 ## Зроблено
 
+- **2026-12-11** — Сервер WFP: закрито «оракул підпису» (давня критична вада — підробка
+  `Approved` без секрету через підписаний ACK і підпис form-fallback): `validateCallbackFields`
+  до HMAC, ACK підписується лише для валідного колбеку, лист лише для `pending` з тією ж
+  сумою/валютою, `;` у `productName` → 400, fallback лише на мережеву помилку/таймаут.
+  Підписи не логуються; валюта лише USD. security: FAIL → PASS. Наскрізно через тунель:
+  checkout USD ок, UAH і `;` → 400, підписаний колбек приймається, підробка → `invalid-request`.
+  Посилання порожнього кошика → `/`. Staging: додано `RAE_CHECKOUT_ENDPOINT` на тунель
+  (checkout з тунельного `app.js` ішов на старий прод-бекенд → 400 `orderReference`).
+
 - **2026-12-10** — XSS через localStorage у кошику закрито: `buildCartItemHtml` екранує всі поля,
   `safeImgSrc` для `src`; `normalizeCartItems` відкидає пошкоджені позиції, невалідний `savedAt`
   = прострочений кошик, `toCount` усюди, checkout-кнопка не зависає на помилці. tester: FAIL →

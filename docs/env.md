@@ -164,8 +164,10 @@ curl -s -i -X OPTIONS $URL | grep -i '^HTTP\|access-control'
 `app.js` з тунелю все одно шле checkout на прод (`CHECKOUT_ENDPOINT` — константа). Тому для
 тесту на сайті в Webflow → Custom code **тимчасово**: перед скриптом
 `window.RAE_CHECKOUT_ENDPOINT = "https://<slug>--rae-shop.netlify.live/.netlify/functions/checkout"`,
-а `src` скрипта — `https://<slug>--rae-shop.netlify.live/app.js`. Після тесту **повернути**
-прод-`src` і прибрати перевизначення.
+а `src` скрипта — `https://<slug>--rae-shop.netlify.live/app.js`. **Замінити** `src` (або
+закоментувати прод-тег), а не додавати другий активний тег — інакше обробники кошика
+навісяться двічі. Після тесту **повернути** прод-`src`, прибрати перевизначення й
+перепублікувати (пункт у [prod-checklist.md](prod-checklist.md), розділ 4).
 
 ## Перехід на прод
 
@@ -178,7 +180,7 @@ curl -s -i -X OPTIONS $URL | grep -i '^HTTP\|access-control'
    - домен збігається з `WFP_MERCHANT_DOMAIN` (в env без протоколу; якщо WFP відхилить
      підпис чи домен, спробувати з протоколом);
    - **email на сторінці оплати обов'язковий**, інакше колбек прийде без email і лист не піде;
-   - увімкнені валюти — звірити з `WFP_CURRENCY` і `ALLOWED_CURRENCIES`.
+   - увімкнена валюта USD (`WFP_CURRENCY` і `ALLOWED_CURRENCIES` — лише USD).
 5. Деплой: push у `main` → Netlify деплоїть статику й функції. Змінні застосуються з цим деплоєм.
 6. Webflow: `src` скрипта = `https://rae-shop.netlify.app/app.js`.
 7. Пройти [prod-checklist.md](prod-checklist.md) → «Перевірка після деплою».

@@ -646,7 +646,7 @@ window.Webflow.push(() => {
       container.innerHTML += `
         <div class="cart-inner-empty-wrap">
           <p class="cart-inner-empty-text">Ваш кошик пустий</p>
-          <a href="https://rae-otsedesign.webflow.io" class="checkout-button-empty">Перейти до каталогу</a>
+          <a href="/" class="checkout-button-empty">Перейти до каталогу</a>
         </div>
       `;
       if (cartBottom) cartBottom.style.display = "none";
