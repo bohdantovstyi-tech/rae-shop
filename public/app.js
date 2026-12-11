@@ -682,13 +682,12 @@ window.Webflow.push(() => {
           <a href="/" class="checkout-button-empty">Перейти до каталогу</a>
         </div>
       `;
-      // Шапка лишається в DOM: на мобайлі (app.css) показується як «КОШИК» за макетом,
-      // на ширших екранах .is-empty ховає її, як і раніше.
+      // Шапка лишається в DOM і на всіх ширинах показується як «КОШИК» (app.css).
+      // Відкрита модалка при видаленні останньої позиції не закривається — лишається порожній стан.
       if (cartBottom) {
         cartBottom.classList.add("is-empty");
         cartBottom.style.display = "";
       }
-      closeOpenCartModal();
     } else {
       // один запис у innerHTML; data-index = індекс у масиві localStorage
       container.innerHTML = cart.map((item, index) => buildCartItemHtml(item, index)).join("");
@@ -709,8 +708,9 @@ window.Webflow.push(() => {
     document.querySelectorAll(".cart-total-quantity").forEach((el) => {
       el.textContent = totalItems;
     });
+    // Кнопка глобального кошика видима завжди, також при порожньому кошику
     if (cartGlobalWrapper) {
-      cartGlobalWrapper.style.display = totalItems > 0 ? 'flex' : 'none';
+      cartGlobalWrapper.style.display = 'flex';
     }
     if (cartTotalProductEl){
       cartTotalProductEl.style.opacity = totalItems > 0 ? 1 : 0;
@@ -815,11 +815,6 @@ window.Webflow.push(() => {
   const cartProductHolder = document.getElementById('cart-product-main');
   const closeCartProductBtn = document.querySelector('[data-cart-product-button="close"]')
   const cartTotalProductEl = document.getElementById('cart-product-total-el');
-
-  function closeOpenCartModal() {
-    if (cartGlobalHolder?.open) cartGlobalHolder.close();
-    if (cartProductHolder?.open) cartProductHolder.close();
-  }
 
   let isScrollLocked = false;
 
