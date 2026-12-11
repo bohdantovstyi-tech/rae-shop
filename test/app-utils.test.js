@@ -477,6 +477,33 @@ describe("getCartWithExpiry: items не масив", () => {
   });
 });
 
+describe("доступність кошика", () => {
+  it("кнопки +/− у шаблоні мають role, tabindex й екрановані aria-label з назвою", () => {
+    const html = utils.buildCartItemHtml({ name: 'Стіл "<b>x</b>"', price: 1, cnt: 2 }, 0);
+    expect(html).toContain('class="minus-btn" role="button" tabindex="0" aria-label="Зменшити кількість: Стіл &quot;&lt;b&gt;x&lt;/b&gt;&quot;"');
+    expect(html).toContain('class="plus-btn" role="button" tabindex="0" aria-label="Збільшити кількість: Стіл');
+    expect(html).not.toContain("<b>x</b>");
+  });
+
+  it("посилання .sum-image-wrap має екранований aria-label з назвою", () => {
+    const html = utils.buildCartItemHtml({ name: '<i>T</i>', price: 1, cnt: 1 }, 0);
+    expect(html).toContain('aria-label="&lt;i&gt;T&lt;/i&gt; — відкрити товар"');
+    expect(utils.buildCartItemHtml({ name: null, price: 1, cnt: 1 }, 0)).toContain('aria-label="Відкрити товар"');
+  });
+
+  it("без назви aria-label без двокрапки", () => {
+    const html = utils.buildCartItemHtml({ name: null, price: 1, cnt: 1 }, 0);
+    expect(html).toContain('aria-label="Збільшити кількість"');
+  });
+
+  it("cartToggleLabel: з кількістю лише для непорожнього кошика", () => {
+    expect(utils.cartToggleLabel(0)).toBe("Відкрити кошик");
+    expect(utils.cartToggleLabel(undefined)).toBe("Відкрити кошик");
+    expect(utils.cartToggleLabel(-3)).toBe("Відкрити кошик");
+    expect(utils.cartToggleLabel(2)).toBe("Відкрити кошик, товарів: 2");
+  });
+});
+
 describe("buildCartItemHtml", () => {
   const goodItem = {
     name: "Стіл О'Брайен & Co",

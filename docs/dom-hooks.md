@@ -222,3 +222,29 @@ localStorage — недовірені дані.
 Після «Назад» зі сторінки оплати WFP браузер відновлює сторінку з bfcache разом зі
 станом «Обробка...». Обробник `pageshow` (`event.persisted`) знімає `aria-disabled` /
 `.is-loading`, повертає текст кнопки й перемальовує кошик.
+
+## Доступність (клавіатура, ролі, фокус)
+
+Webflow-елементи нижче — звичайні `div` без ролі, тож **атрибути ставить `app.js`** (у Webflow
+їх дублювати не треба). Зміна в Webflow — лише за домовленістю: скрипт перезапише `role`/`tabindex`/`aria-label`.
+
+| Елемент | Що ставить скрипт |
+|---|---|
+| `#cart-global-toggle-btn`, `#cart-product-toggle-btn` | `role="button"`, `tabindex="0"`, `aria-label` «Відкрити кошик» / «Відкрити кошик, товарів: N» (оновлює `updateGlobalCartQuantity`), `aria-controls`, `aria-expanded` (`setupCartModal`) |
+| `[data-cart-global-button="close"]`, `[data-cart-product-button="close"]` | `role="button"`, `tabindex="0"`, `aria-label="Закрити кошик"`. На десктопі (≥992px) хрестик у Webflow `display:none`, там кошик закривається `Esc` (нативний `<dialog>`) або кліком по backdrop |
+| `.checkout-button` | `role="button"`, `aria-label="Оформити покупку"`; порожній кошик (`.cart-bottom.is-empty`) — `tabindex="-1"` + `aria-disabled="true"` (не в порядку Tab), непорожній — `tabindex="0"` і без `aria-disabled` (під час запиту `aria-disabled` тримає `setCheckoutButtonLoading`). Синхронізує `syncCheckoutA11y()` у кінці `renderCart` |
+| `.checkout-button .checkout-logo-link` | `tabindex="-1"`, `aria-hidden="true"` (вкладений інтерактивний елемент) |
+| `.plus-btn`, `.minus-btn` | у шаблоні `buildCartItemHtml`: `role="button"`, `tabindex="0"`, `aria-label` «Збільшити/Зменшити кількість: <назва позиції>» (назва екранується) |
+| `.sum-image-wrap` (посилання на товар) | у шаблоні: `aria-label="<назва> — відкрити товар"` (екранується), `alt` зображення порожній |
+| `<dialog>` кошика | `aria-label="Кошик"`, `tabindex="-1"` (ставить `openCartModal`) |
+
+- **Клавіатура:** один делегований `keydown` на `document`: Enter/Space на цих елементах (`role="button"`, не нативні
+  `<button>`/`<a>`) = `el.click()` (`detail === 0`); Space — `preventDefault`, утримання клавіші (`e.repeat`) дію не дублює.
+  Усі обробники кліку, `aria-disabled` і захист 400 мс після відкриття діють однаково для миші й клавіатури.
+- **Фокус:** `openCartModal` після `showModal()` фокусує сам `<dialog>` (озвучується «Кошик»; без цього браузер міг
+  би взяти невидиме лого), далі Tab: підвал/«Оформити», позиції (`+`/`−`), хрестик. При `close()` браузер повертає фокус
+  на перемикач. Після +/− з клавіатури `renderCart` перемальовує список, тож `restoreItemFocus` повертає фокус на ту саму
+  кнопку (позицію видалено — на діалог).
+- **Видимий фокус:** `:focus-visible` в `public/app.css`: біле кільце + чорна тінь (на смузі checkout — біле кільце всередині смуги). Селектори з префіксом `html body`, щоб перебити Webflow-правило `[tabindex]:focus-visible` (синій outline); товщина `max(0.125rem, 2px)` (на 1280 root 12.8px). Мишею кільце не з'являється.
+- **Порожній глобальний кошик** (`#cart-global-main`): посилання `.checkout-button-empty` ховається правилом `app.css` (`display:none`, ми вже в каталозі); у `#cart-product-main` лишається. Фокусованих елементів у ньому нема — закриття Esc.
+- Нова кнопка кошика → додати її селектор у `KEYBOARD_BUTTON_SELECTOR` (`app.js`) і `makeButton(...)`, а в `app.css` — у блок `:focus-visible`.

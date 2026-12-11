@@ -209,10 +209,14 @@ function buildCartItemHtml(item, index) {
     safeHref(buildProductVariantUrl(toText(data.productPageLink), toText(data.colorValue), toText(data.materialValue)))
   );
   const safeIndex = Number.isInteger(index) && index >= 0 ? index : 0;
+  // Доступні імена кнопок +/− (div у шаблоні): роль, фокус і підпис із назвою позиції
+  const nameText = text(data.name);
+  const btnA11y = (action) =>
+    `role="button" tabindex="0" aria-label="${action}${nameText ? `: ${nameText}` : ""}"`;
 
   return `
           <div class="summary-product" data-index="${safeIndex}">
-            <a class="sum-image-wrap" href="${productHref}">
+            <a class="sum-image-wrap" href="${productHref}" aria-label="${nameText ? `${nameText} — відкрити товар` : "Відкрити товар"}">
               ${imgTag(data.imgSrc, "product-min-image", ' loading="lazy" alt=""')}
             </a>
             <div class="sum-info">
@@ -236,19 +240,25 @@ function buildCartItemHtml(item, index) {
               <div class="sum-col is-02">
                 <div class="flex-wrap">
                   <div class="quantity-wrap">
-                    <div class="minus-btn"><div>-</div></div>
+                    <div class="minus-btn" ${btnA11y("Зменшити кількість")}><div>-</div></div>
                     <p class="cart-quantity-text">
                       (
                       <span class="quantity">${toCount(data.cnt)}</span>
                       )
                     </p>
-                    <div class="plus-btn"><div>+</div></div>
+                    <div class="plus-btn" ${btnA11y("Збільшити кількість")}><div>+</div></div>
                   </div>
                 </div>
               </div>
             </div>
           </div>
         `;
+}
+
+// Підпис перемикача кошика: з кількістю товарів, коли кошик не порожній
+function cartToggleLabel(count) {
+  const total = toCount(count);
+  return total >= 1 ? `Відкрити кошик, товарів: ${total}` : "Відкрити кошик";
 }
 
 function composeProductName(item) {
@@ -427,6 +437,7 @@ window.RaeCartUtils = Object.freeze({
   toSafeNumber,
   toCount,
   buildCartItemHtml,
+  cartToggleLabel,
   composeProductName,
   mapCartToWfpArrays,
   unixSeconds,
@@ -611,7 +622,10 @@ window.Webflow.push(() => {
       e.stopPropagation();
       const wrap = plus.closest(".summary-product");
       const index = wrap ? Number(wrap.dataset.index) : -1;
-      if (index >= 0) incrementItem(index);
+      if (index >= 0) {
+        incrementItem(index);
+        if (e.detail === 0) restoreItemFocus(".plus-btn", index);
+      }
       return;
     }
     const minus = e.target.closest(".minus-btn");
@@ -619,10 +633,28 @@ window.Webflow.push(() => {
       e.stopPropagation();
       const wrap = minus.closest(".summary-product");
       const index = wrap ? Number(wrap.dataset.index) : -1;
-      if (index >= 0) decrementItem(index);
+      if (index >= 0) {
+        decrementItem(index);
+        if (e.detail === 0) restoreItemFocus(".minus-btn", index);
+      }
       return;
     }
   });
+
+  // Після дії з клавіатури renderCart перемальовує список і фокус губиться: повертаємо його на ту саму
+  // кнопку позиції; якщо позицію видалено — на діалог (tabindex="-1"), щоб Tab продовжив з початку кошика.
+  function restoreItemFocus(btnSelector, index) {
+    const target = document.querySelector(`.summary-product[data-index="${index}"] ${btnSelector}`);
+    if (target) {
+      target.focus();
+      return;
+    }
+    const dialog = document.querySelector("dialog[open]");
+    if (dialog) {
+      dialog.setAttribute("tabindex", "-1");
+      dialog.focus();
+    }
+  }
 
   function incrementItem(index) {
     const cart = getCartWithExpiry();
@@ -700,6 +732,7 @@ window.Webflow.push(() => {
 
     const checkoutPriceEl = document.querySelector(".checkout-cost");
     if (checkoutPriceEl) checkoutPriceEl.textContent = `${cartTotal(cart)}`;
+    syncCheckoutA11y();
   }
 
   function updateGlobalCartQuantity() {
@@ -708,6 +741,8 @@ window.Webflow.push(() => {
     document.querySelectorAll(".cart-total-quantity").forEach((el) => {
       el.textContent = totalItems;
     });
+    const toggleLabel = cartToggleLabel(totalItems);
+    [cartGlobalToggle, cartToggleProductBtn].forEach((btn) => btn?.setAttribute("aria-label", toggleLabel));
     // Кнопка глобального кошика видима завжди, також при порожньому кошику
     if (cartGlobalWrapper) {
       cartGlobalWrapper.style.display = 'flex';
@@ -850,6 +885,11 @@ window.Webflow.push(() => {
     if (!holder.open) {
       holder.showModal();
       cartOpenedAt = Date.now();
+      // Фокус на сам діалог (а не на першому фокусованому — це міг би бути лого/невидимий елемент);
+      // скрінрідер озвучує aria-label «Кошик», Tab іде з першої кнопки. Повернення фокуса на
+      // перемикач при close() робить браузер.
+      holder.setAttribute('tabindex', '-1');
+      holder.focus({ preventScroll: true });
     }
     toggleBtn?.setAttribute('aria-expanded', 'true');
     if (isMobileViewport()) lockBackgroundScroll();
@@ -925,6 +965,62 @@ window.Webflow.push(() => {
 
   setupCartModal(cartGlobalHolder, cartGlobalToggle, closeCartGlobalBtn);
   setupCartModal(cartProductHolder, cartToggleProductBtn, closeCartProductBtn);
+
+  // ДОСТУПНІСТЬ: Webflow-елементи — звичайні div, тож роль, фокус і підпис ставить скрипт.
+  // ==============================
+  function makeButton(el, label) {
+    if (!el) return;
+    if (el.tagName !== 'BUTTON') {
+      el.setAttribute('role', 'button');
+      el.setAttribute('tabindex', '0');
+    }
+    el.setAttribute('aria-label', label);
+  }
+
+  // Приховуємо від фокусу й скрінрідера вкладене лого всередині checkout-кнопки
+  document.querySelectorAll('.checkout-button .checkout-logo-link').forEach(function (logo) {
+    logo.setAttribute('tabindex', '-1');
+    logo.setAttribute('aria-hidden', 'true');
+  });
+  makeButton(closeCartGlobalBtn, 'Закрити кошик');
+  makeButton(closeCartProductBtn, 'Закрити кошик');
+  makeButton(cartGlobalToggle, cartToggleLabel(0));
+  makeButton(cartToggleProductBtn, cartToggleLabel(0));
+  document.querySelectorAll('.checkout-button').forEach(function (btn) {
+    makeButton(btn, 'Оформити покупку');
+  });
+
+  // Порожній кошик: смуга «КОШИК» не кнопка — поза порядком Tab, aria-disabled
+  function syncCheckoutA11y() {
+    document.querySelectorAll('.checkout-button').forEach(function (btn) {
+      if (btn.closest('.cart-bottom.is-empty')) {
+        btn.setAttribute('tabindex', '-1');
+        btn.setAttribute('aria-disabled', 'true');
+      } else {
+        if (btn.tagName !== 'BUTTON') btn.setAttribute('tabindex', '0');
+        // aria-disabled під час запиту належить setCheckoutButtonLoading
+        if (!btn.classList.contains('is-loading')) btn.removeAttribute('aria-disabled');
+      }
+    });
+  }
+  syncCheckoutA11y();
+
+  // Enter/Space на role="button" з наших селекторів = клік. Нативні button/a не чіпаємо.
+  const KEYBOARD_BUTTON_SELECTOR = [
+    '#cart-global-toggle-btn', '#cart-product-toggle-btn',
+    '[data-cart-global-button="close"]', '[data-cart-product-button="close"]',
+    '.checkout-button', '.plus-btn', '.minus-btn',
+  ].join(',');
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    const el = e.target instanceof Element ? e.target.closest(KEYBOARD_BUTTON_SELECTOR) : null;
+    if (!el || e.target !== el) return;
+    if (el.tagName === 'BUTTON' || el.tagName === 'A' || el.getAttribute('role') !== 'button') return;
+    e.preventDefault(); // Space не скролить сторінку
+    if (e.repeat) return; // утримання клавіші не дублює дію
+    el.click(); // detail === 0
+  });
 
   // ЧЕК-АУТ
   // ==============================

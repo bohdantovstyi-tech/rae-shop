@@ -37,6 +37,10 @@ html.no-scroll {
   #cart-global-main::backdrop {
     background: rgba(0, 0, 0, 0);
   }
+
+  .cart-btn.is-global{
+    transition: background-color 0.2s ease-in-out, color 0.2s ease-in-out;
+  }
   @media(width < 768px){
     #cart-global-main::backdrop {
         background: rgba(0, 0, 0, 0.2);
@@ -283,6 +287,11 @@ html.no-scroll {
    заходить на padding .sum-wrap. Розтягуємо на всю ширину контент-боксу (до max-width 31.25rem);
    довга назва переноситься на новий рядок. На ≤991px Webflow обнуляє padding — не чіпаємо. */
 @media (min-width: 992px) {
+  .cart-btn:hover.is-global{
+    background-color: #FA5507;
+    color: #fff;
+  }
+
   .summary-product {
     width: 100%;
     min-width: 0;
@@ -309,4 +318,38 @@ html.no-scroll {
   .summary-product .quantity-wrap {
     flex-shrink: 0;
   }
+}
+
+/* ДОСТУПНІСТЬ: видимий фокус з клавіатури (миша outline не викликає — :focus-visible).
+   Подвійне кільце: біле + чорне, читається і на чорній смузі, і на білому. Префікс `html body`
+   піднімає специфічність над Webflow-правилом `[tabindex]:focus-visible` (синій outline),
+   яке йде в CSS пізніше. Мінімум 2px — на 1280 root font-size 12.8px, 0.125rem було б 1px. */
+html body #cart-global-toggle-btn:focus-visible,
+html body #cart-product-toggle-btn:focus-visible,
+html body [data-cart-global-button="close"]:focus-visible,
+html body [data-cart-product-button="close"]:focus-visible,
+html body .plus-btn:focus-visible,
+html body .minus-btn:focus-visible {
+  outline: max(0.125rem, 2px) solid #fff;
+  outline-offset: 0;
+  box-shadow: 0 0 0 max(0.25rem, 4px) #000;
+}
+
+/* Чорна смуга оформлення: кільце всередині, щоб не обрізалось краєм діалогу */
+html body .checkout-button:focus-visible {
+  outline: max(0.125rem, 2px) solid #fff;
+  outline-offset: calc(-1 * max(0.375rem, 6px));
+  box-shadow: none;
+}
+
+/* Діалоги кошика фокусуються програмно (tabindex="-1") — без кільця */
+#cart-global-main:focus,
+#cart-product-main:focus {
+  outline: none;
+}
+
+/* Порожній глобальний кошик (головна — ми й так у каталозі): без посилання «Перейти до каталогу»;
+   display:none прибирає його і з порядку Tab. На сторінці товару (#cart-product-main) лишається. */
+#cart-global-main .checkout-button-empty {
+  display: none;
 }
