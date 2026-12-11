@@ -124,18 +124,23 @@ html.no-scroll {
   }
 
   .cart-bottom.is-empty .checkout-button {
-    height: 3.5417rem; /* 51px на 1440 */
+    height: max(3.5417rem, 51px); /* 51px на 1440; не менше 51px на планшеті (root ≈1.2vw) */
     padding: 0.6944rem 1.1111rem;
   }
 
   .cart-bottom.is-empty .subtotal-row {
     gap: 0.5556rem;
-    font-size: 0.9722rem; /* 14px на 1440 */
+    font-size: max(0.9722rem, 14px); /* 14px на 1440; не менше 14px на планшеті */
     line-height: 1;
   }
 
+  /* іконка кошика в смузі: Webflow задає 1rem — на планшеті це ~10px */
+  .cart-bottom.is-empty .checkout-cart-logo-wr {
+    width: max(1rem, 16px);
+  }
+
   .cart-inner-empty-wrap {
-    font-size: 0.9722rem;
+    font-size: max(0.9722rem, 14px);
     padding-top: 4.4444rem; /* ≈64px на 1440 */
     padding-bottom: 2.2222rem;
   }
