@@ -36,6 +36,15 @@ re-run `tester` with the previous item list. Max 3 rounds, then report open item
 Show the user the final result only after PASS. Enforced by hooks in `.claude/settings.json`
 (`.claude/hooks/tester-loop.mjs`, state in gitignored `.claude/state/`).
 
+**Tester depth (set in the brief):** `tester` runs on Sonnet. **Light** — CSS/markup-only
+changes (`app.css`, layout from Figma, no logic): screenshots vs design on 2–3 widths
+(375 + one desktop/tablet vs HEAD) and a short regression of the touched elements. **Full** —
+any change to logic in `app.js`, checkout, cart data/localStorage, escaping: all widths, edge
+cases, full regression. Mixed task → full. To save tokens: pass known Figma node ids (no
+`get_metadata` over the page), point to reusable Playwright scripts in the scratchpad, say
+when Webflow MCP is not needed; batch small related frontend tasks into one frontend → tester
+cycle.
+
 ## Stack
 
 - Webflow site **Rae**: `site_id` `6a7d7b5c91f46469dc41621b`, staging
