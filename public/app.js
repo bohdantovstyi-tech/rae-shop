@@ -743,6 +743,8 @@ window.Webflow.push(() => {
     });
     const toggleLabel = cartToggleLabel(totalItems);
     [cartGlobalToggle, cartToggleProductBtn].forEach((btn) => btn?.setAttribute("aria-label", toggleLabel));
+    // Порожній кошик: у кнопці на головній ховаємо весь блок «(N)» (див. .is-empty в app.css)
+    cartGlobalToggle?.classList.toggle("is-empty", totalItems === 0);
     // Кнопка глобального кошика видима завжди, також при порожньому кошику
     if (cartGlobalWrapper) {
       cartGlobalWrapper.style.display = 'flex';

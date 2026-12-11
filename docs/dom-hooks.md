@@ -163,7 +163,7 @@ localStorage — недовірені дані.
 | Хук | Призначення |
 |---|---|
 | `#cart-global-el` | Обгортка глобальної кнопки кошика; показується завжди (`display:flex` з `updateGlobalCartQuantity`), також при порожньому кошику. Видалення останньої позиції не закриває відкриту модалку — лишається порожній стан |
-| `#cart-global-toggle-btn` | Відкриває глобальну модалку |
+| `#cart-global-toggle-btn` | Відкриває глобальну модалку. Розмітка: `.cart-btn-main > div` («(`<span.cart-total-quantity>`)», безкласовий div) + `div` «КОШИК», далі `.cart-btn-icon-wr`. `updateGlobalCartQuantity` ставить клас `is-empty` при 0 товарів — `app.css` тоді ховає весь div «(N)» (`.cart-btn-main > div:has(.cart-total-quantity)`), лишається «КОШИК» + іконка. Не міняти безкласову обгортку «(N)» у Webflow без правки селектора |
 | `#cart-global-main` | `<dialog>` глобального кошика (`showModal()` / `close()`) |
 | `[data-cart-global-button="close"]` | Кнопка закриття глобальної модалки |
 | `#cart-product-toggle-btn` | Відкриває модалку кошика на сторінці товару |

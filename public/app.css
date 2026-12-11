@@ -400,3 +400,10 @@ html body .checkout-button:focus-visible {
 #cart-global-main .checkout-button-empty {
   display: none;
 }
+
+/* Порожній кошик: у кнопці на головній без «(0)» разом з дужками — лише «КОШИК» + іконка.
+   Дужки — текстові вузли в безкласовому div навколо .cart-total-quantity, тому ховаємо весь div;
+   display:none прибирає його і з flex-проміжку, текст і іконка не зсуваються. Клас ставить app.js. */
+#cart-global-toggle-btn.is-empty .cart-btn-main > div:has(.cart-total-quantity) {
+  display: none;
+}
