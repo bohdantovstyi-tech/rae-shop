@@ -669,3 +669,21 @@ describe("shouldCloseCartOnClick", () => {
     expect(utils.shouldCloseCartOnClick({}, dialog, true)).toBe(false);
   });
 });
+
+describe("isKeyboardNavKey", () => {
+  it("розпізнає навігаційні клавіші", () => {
+    for (const key of ["Tab", "Enter", " ", "Escape", "ArrowDown", "Home", "PageUp"]) {
+      expect(utils.isKeyboardNavKey(key)).toBe(true);
+    }
+  });
+
+  it("ігнорує модифікатори, літери й нестроки", () => {
+    for (const key of ["Shift", "Control", "Alt", "Meta", "a", "1", "", undefined, null, 9]) {
+      expect(utils.isKeyboardNavKey(key)).toBe(false);
+    }
+  });
+
+  it("клас модальності — rae-kbd", () => {
+    expect(utils.KEYBOARD_MODALITY_CLASS).toBe("rae-kbd");
+  });
+});

@@ -412,6 +412,19 @@ function shouldCloseCartOnClick(target, dialog, isMobile) {
   return !target.closest(CART_CONTENT_SELECTOR);
 }
 
+// Клавіші, що означають навігацію з клавіатури (показуємо кільце фокусу): Tab, Enter, Space, стрілки,
+// Esc, Home/End, PageUp/PageDown. Самі модифікатори (Shift/Ctrl/Alt/Meta) і літери — ні.
+const KEYBOARD_NAV_KEYS = Object.freeze([
+  "Tab", "Enter", " ", "Spacebar", "Escape", "Esc",
+  "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+  "Home", "End", "PageUp", "PageDown",
+]);
+const KEYBOARD_MODALITY_CLASS = "rae-kbd";
+
+function isKeyboardNavKey(key) {
+  return typeof key === "string" && KEYBOARD_NAV_KEYS.includes(key);
+}
+
 window.RaeCartUtils = Object.freeze({
   WFP_CURRENCY,
   WFP_DEFAULT_PSP,
@@ -448,6 +461,9 @@ window.RaeCartUtils = Object.freeze({
   fetchWithRetry,
   CART_CONTENT_SELECTOR,
   shouldCloseCartOnClick,
+  KEYBOARD_NAV_KEYS,
+  KEYBOARD_MODALITY_CLASS,
+  isKeyboardNavKey,
 });
 
 // ==============================
@@ -1006,6 +1022,21 @@ window.Webflow.push(() => {
     });
   }
   syncCheckoutA11y();
+
+  // Модальність вводу: кільце фокусу лише після клавіші навігації (клас на <html>), після будь-якого
+  // pointer-вводу — прибираємо. Не покладаємось на :focus-visible: мобільні браузери (iOS Safari) після
+  // програмного focus() на діалог і повернення фокуса на перемикач можуть вмикати його й після тапу.
+  const kbdRoot = document.documentElement;
+  const { isKeyboardNavKey, KEYBOARD_MODALITY_CLASS } = window.RaeCartUtils;
+  document.addEventListener('keydown', function (e) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (isKeyboardNavKey(e.key)) kbdRoot.classList.add(KEYBOARD_MODALITY_CLASS);
+  }, true);
+  ['pointerdown', 'mousedown', 'touchstart'].forEach(function (type) {
+    document.addEventListener(type, function () {
+      kbdRoot.classList.remove(KEYBOARD_MODALITY_CLASS);
+    }, { capture: true, passive: true });
+  });
 
   // Enter/Space на role="button" з наших селекторів = клік. Нативні button/a не чіпаємо.
   const KEYBOARD_BUTTON_SELECTOR = [
