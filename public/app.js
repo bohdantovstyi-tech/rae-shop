@@ -682,13 +682,21 @@ window.Webflow.push(() => {
           <a href="/" class="checkout-button-empty">Перейти до каталогу</a>
         </div>
       `;
-      if (cartBottom) cartBottom.style.display = "none";
+      // Шапка лишається в DOM: на мобайлі (app.css) показується як «КОШИК» за макетом,
+      // на ширших екранах .is-empty ховає її, як і раніше.
+      if (cartBottom) {
+        cartBottom.classList.add("is-empty");
+        cartBottom.style.display = "";
+      }
       closeOpenCartModal();
     } else {
       // один запис у innerHTML; data-index = індекс у масиві localStorage
       container.innerHTML = cart.map((item, index) => buildCartItemHtml(item, index)).join("");
 
-      if (cartBottom) cartBottom.style.display = "block";
+      if (cartBottom) {
+        cartBottom.classList.remove("is-empty");
+        cartBottom.style.display = "block";
+      }
     }
 
     const checkoutPriceEl = document.querySelector(".checkout-cost");
@@ -926,14 +934,17 @@ window.Webflow.push(() => {
   // ЧЕК-АУТ
   // ==============================
   function setCheckoutButtonLoading(btn, isLoading) {
+    // Міняємо лише текст .checkout-button-text, щоб не знищити розмітку смуги
+    // (іконка, лічильник, сума). Фолбек — вся кнопка, якщо такого елемента немає.
+    const label = btn.querySelector(".checkout-button-text") || btn;
     if (isLoading) {
-      btn.dataset.originalText = btn.textContent;
-      btn.textContent = "Обробка...";
+      label.dataset.originalText = label.textContent;
+      label.textContent = "Обробка...";
       btn.setAttribute("aria-disabled", "true");
       btn.classList.add("is-loading");
       if (btn.tagName === "BUTTON") btn.disabled = true;
     } else {
-      btn.textContent = btn.dataset.originalText || btn.textContent;
+      label.textContent = label.dataset.originalText || label.textContent;
       btn.removeAttribute("aria-disabled");
       btn.classList.remove("is-loading");
       if (btn.tagName === "BUTTON") btn.disabled = false;
@@ -991,6 +1002,8 @@ window.Webflow.push(() => {
   document.addEventListener("click", (e) => {
     const btn = e.target.closest(".checkout-button");
     if (!btn || btn.getAttribute("aria-disabled") === "true") return;
+    // порожній кошик: шапка «КОШИК» не є кнопкою оформлення
+    if (btn.closest(".cart-bottom.is-empty")) return;
     e.preventDefault();
     setCheckoutButtonLoading(btn, true);
     submitOrder(btn);

@@ -139,7 +139,7 @@ localStorage — недовірені дані.
 | Хук | Призначення |
 |---|---|
 | `#cart-container` | Контейнер, у який рендеряться позиції (`innerHTML`) |
-| `.cart-bottom` | Підвал кошика; ховається, коли кошик порожній |
+| `.cart-bottom` | Шапка/підвал кошика. Порожній кошик: скрипт додає клас `.is-empty` (і прибирає inline `display`); `public/app.css` на ≤767px показує смугу «[іконка] КОШИК» за макетом (решту ховає, кнопка не клікабельна), на ширших — `display: none`. Непорожній: `.is-empty` знято, `display: block` |
 | `.checkout-cost` | Сума замовлення (текст) |
 | `.summary-product[data-index]` | Позиція кошика; `data-index` — індекс у масиві localStorage |
 
@@ -203,6 +203,17 @@ localStorage — недовірені дані.
 | `.checkout-button` | Запускає checkout. Обробник делегований; захист від подвійного кліку — `aria-disabled="true"` |
 | `.checkout-button-empty` | Посилання "перейти до каталогу" в порожньому кошику (рендериться скриптом, не з Webflow) |
 | `.is-loading` | Клас, який скрипт вішає на `.checkout-button` під час запиту — стилюється в Webflow |
+
+Мобільні стилі кошика за макетом Figma (смуга 51px, порожній стан, хрестик) живуть у `public/app.css` (`@media (max-width: 767px)`); текст «КОШИК» — `::after` на `.cart-bottom.is-empty .subtotal-row`. Обробник checkout ігнорує клік усередині `.cart-bottom.is-empty`.
+
+Картки кошика на ≤767px (макет Figma `296:1794`: «−» зліва, «+» справа, «(N)» перед назвою)
+стилює `app.css` grid'ом **поверх** розмітки `buildCartItemHtml`, без зміни HTML. Сітка залежить
+від внутрішніх класів шаблону: `.sum-info`, `.sum-col.is-02 > .flex-wrap`, `.quantity-wrap`
+(отримують `display: contents`), `.cart-quantity-text`, `.sum-product-name`,
+`.cart-product-info`, `.cart-product-color`. Перейменування чи нова обгортка в шаблоні мовчки
+ламає мобільну картку — правити разом з `app.css`.
+
+Стан «Обробка...» міняє лише текст `.checkout-button-text` (розмітка смуги — іконка, `.cart-total-quantity`, `.checkout-cost` — лишається цілою); якщо такого елемента немає — текст усієї кнопки.
 
 `.checkout-button` у Webflow — це зазвичай `<a>` або `<div>`, а не `<button>`, тому
 властивість `disabled` на ньому не працює: стан блокування зберігається в

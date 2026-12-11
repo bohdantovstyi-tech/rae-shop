@@ -195,12 +195,18 @@
       `.checkout-button` («ОФОРМИТИ ПОКУПКУ») опиняється рівно під перемикачем у хедері; другий
       тап (~150 мс) відправляє checkout і веде на WFP. Було й до змін 2026-12-11. Варіант:
       поширити захист 400 мс (`isCartJustOpened`) на `.checkout-button` або змінити розкладку
+      Також: тап за ~4px під смугою (верхній лівий кут першої картки) Chrome через
+      touch-adjustment віддає `.checkout-button` і запускає checkout (tester, 2026-12-11)
 - [ ] **Довгий список кошика не прокручується (≤991px).** `.cart-wrap` — `position: fixed`,
       `.cart-wrap`/`.order-summary` з `overflow: visible`; при ~6+ позиціях нижні недосяжні.
       Правка стилів у Webflow: напр. `.cart-wrap { overflow-y: auto; max-height: 100dvh }` і
       обмежити `.order-summary` її висотою
 
 ## 7. Перевірка після деплою
+
+0. [ ] `public/app.js` і `public/app.css` деплояться **одним деплоєм**: новий `app.js` ставить
+   `.cart-bottom.is-empty`, який ховає/перетворює шапку лише в новому `app.css` (зі старим CSS
+   порожній кошик показує смугу «(0) $0 ОФОРМИТИ ПОКУПКУ»). Після деплою — перевірити без кешу
 
 1. [ ] Netlify → Functions → `cleanup-orders` має позначку **Scheduled** (розклад `@daily`
    підхопився і доступний на плані сайту).

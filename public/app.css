@@ -69,3 +69,172 @@ html.no-scroll {
       backdrop-filter: blur(18px);
     }
   }
+
+/* Порожній кошик: поза мобайлом шапку ховаємо (як було з inline display:none) */
+.cart-bottom.is-empty {
+  display: none;
+}
+
+/* ===== Мобільний кошик за макетом Figma (Product Pop up / Cart Open, 375px) ===== */
+/* Брейкпойнти Webflow small і tiny (≤767px); десктоп і планшет не змінюються. */
+@media (max-width: 767px) {
+  /* Відкритий кошик: чорна смуга 51px, відступи 16px, текст 14px */
+  .cart-bottom .checkout-button {
+    height: 51px;
+    padding: 10px 16px;
+  }
+
+  .cart-bottom .subtotal-row,
+  .cart-bottom .checkout-button-text {
+    font-size: 14px;
+    line-height: 1;
+  }
+
+  .cart-bottom .subtotal-row {
+    gap: 8px;
+    text-transform: uppercase;
+  }
+
+  /* «$3000» без проміжку між знаком і сумою */
+  .cart-bottom .subtotal-row .flex-wrap {
+    gap: 0;
+  }
+
+  /* Порожній кошик: смуга «[іконка] КОШИК» по центру, не клікабельна */
+  .cart-bottom.is-empty {
+    display: block;
+  }
+
+  .cart-bottom.is-empty .checkout-button {
+    justify-content: center;
+    pointer-events: none;
+  }
+
+  .cart-bottom.is-empty .checkout-button-text,
+  .cart-bottom.is-empty .subtotal-row > :not(.checkout-cart-logo-wr) {
+    display: none;
+  }
+
+  .cart-bottom.is-empty .subtotal-row::after {
+    content: "Кошик";
+  }
+
+  /* Текст порожнього стану: Helvetica Neue 14px, звичайний регістр, по центру */
+  .cart-inner-empty-wrap {
+    text-align: center;
+    text-transform: none;
+    font-family: "Helvetica Neue Roman", Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1;
+  }
+
+  .cart-inner-empty-text {
+    margin-bottom: 16px;
+  }
+
+  .cart-inner-empty-wrap a {
+    font-weight: 400;
+  }
+
+  /* Хрестик: 16px від низу екрана (було 48px) */
+  .cart-close-btn-wr .cart-btn-close-wr {
+    margin-bottom: 16px;
+  }
+}
+
+
+/* ===== Картки товарів у мобільному кошику (Figma 296:1794) ===== */
+/* Розмітку не міняємо: проміжні обгортки стають display:contents, а елементи картки
+   розкладає grid: [−] [фото] [(N) назва / колір, розмір | матеріал] [+]. */
+@media (max-width: 767px) {
+  .summary-product {
+    display: grid;
+    grid-template-columns: 32px 70px auto minmax(0, 1fr) 32px;
+    grid-template-rows: 1fr auto auto 1fr;
+    column-gap: 0;
+    align-items: center;
+    width: 100%;
+    max-width: none;
+    padding: 8px 12px;
+    font-size: 14px;
+    line-height: 1;
+  }
+
+  .summary-product .sum-info,
+  .summary-product .sum-col,
+  .summary-product .sum-col.is-02,
+  .summary-product .sum-col.is-02 > .flex-wrap,
+  .summary-product .quantity-wrap {
+    display: contents;
+  }
+
+  .summary-product .minus-btn,
+  .summary-product .plus-btn {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    font-size: 18px;
+    line-height: 1;
+  }
+
+  .summary-product .minus-btn {
+    grid-column: 1;
+    grid-row: 1 / span 4;
+  }
+
+  .summary-product .sum-image-wrap {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+    width: 62px;
+  }
+
+  /* (N) перед назвою */
+  .summary-product .cart-quantity-text {
+    grid-column: 3;
+    grid-row: 2;
+    align-self: start;
+    margin: 0 8px 0 0;
+    padding: 0;
+    font-size: 14px;
+    line-height: 1;
+  }
+
+  .summary-product .sum-product-name {
+    grid-column: 4;
+    grid-row: 2;
+    min-width: 0;
+    font-size: 14px;
+    line-height: 1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .summary-product .cart-product-info {
+    grid-column: 3 / span 2;
+    grid-row: 3;
+    min-width: 0;
+    margin-top: 8px;
+    gap: 7px;
+    font-size: 12px;
+    line-height: 1;
+    text-transform: uppercase;
+  }
+
+  /* кружечок, потім «40х50см» одним словом, без проміжків */
+  .summary-product .cart-product-info .flex-wrap {
+    gap: 0;
+    flex-wrap: nowrap;
+  }
+
+  .summary-product .cart-product-color {
+    margin-right: 8px;
+  }
+
+  .summary-product .plus-btn {
+    grid-column: 5;
+    grid-row: 1 / span 4;
+  }
+}
