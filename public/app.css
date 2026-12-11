@@ -325,6 +325,48 @@ html.no-scroll {
   }
 }
 
+/* Глобальний кошик (головна) на планшеті 768–991: панель знизу, як на десктопі, але Webflow
+   (брейкпойнт medium) прибирає з .sum-wrap блюр, фон і бічні відступи, а блюр ::backdrop
+   діалогу діє лише <768. Повертаємо десктопний вигляд; кошик сторінки товару не чіпаємо. */
+@media (min-width: 768px) and (max-width: 991px) {
+  #cart-global-main .sum-wrap {
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+    background-color: rgba(0, 0, 0, 0.05);
+  }
+
+  /* відступи — лише з товарами (порожній стан обнуляє їх правилом вище, як на десктопі) */
+  #cart-global-main .sum-wrap:not(:has(.cart-inner-empty-wrap)) {
+    padding-left: 1rem;
+    padding-right: 1rem;
+    padding-bottom: 1rem;
+  }
+
+  /* картка в межах відступів, як на ≥992 */
+  #cart-global-main .summary-product {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  #cart-global-main .summary-product .sum-info,
+  #cart-global-main .summary-product .sum-col:not(.is-02) {
+    min-width: 0;
+  }
+
+  #cart-global-main .summary-product .sum-col.is-02,
+  #cart-global-main .summary-product .sum-image-wrap,
+  #cart-global-main .summary-product .quantity-wrap {
+    flex-shrink: 0;
+  }
+
+  #cart-global-main .summary-product .sum-product-name {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 /* ДОСТУПНІСТЬ: видимий фокус з клавіатури (миша outline не викликає — :focus-visible).
    Подвійне кільце: біле + чорне, читається і на чорній смузі, і на білому. Префікс `html body`
    піднімає специфічність над Webflow-правилом `[tabindex]:focus-visible` (синій outline),
