@@ -597,3 +597,48 @@ describe("getCartWithExpiry: валідація savedAt й позицій", () =
     expect(utils.getCartWithExpiry()).toEqual([]);
   });
 });
+
+describe("shouldCloseCartOnClick", () => {
+  // Мінімальні фейки вузлів: closest() повертає збіг лише для селекторів із переліку зон.
+  const dialog = { closest: () => null };
+  const makeNode = (zones) => ({
+    closest: (selector) => (zones.some((zone) => selector.split(", ").includes(zone)) ? {} : null),
+  });
+  const wrapper = makeNode([]); // .cart-wrap / .order-summary / порожній #cart-container
+
+  it("клік по самому dialog (backdrop) закриває на десктопі й мобайлі", () => {
+    expect(utils.shouldCloseCartOnClick(dialog, dialog, false)).toBe(true);
+    expect(utils.shouldCloseCartOnClick(dialog, dialog, true)).toBe(true);
+  });
+
+  it("мобайл: порожня обгортка оверлею закриває", () => {
+    expect(utils.shouldCloseCartOnClick(wrapper, dialog, true)).toBe(true);
+  });
+
+  it("десктоп: клік у вмісті панелі не закриває", () => {
+    expect(utils.shouldCloseCartOnClick(wrapper, dialog, false)).toBe(false);
+  });
+
+  it.each([
+    ".summary-product",
+    ".cart-bottom",
+    ".checkout-button",
+    ".checkout-button-empty",
+    ".cart-inner-empty-text",
+    ".cart-inner-empty-wrap",
+  ])("мобайл: клік у зоні %s не закриває", (zone) => {
+    expect(utils.shouldCloseCartOnClick(makeNode([zone]), dialog, true)).toBe(false);
+  });
+
+  it("кожна зона вмісту є в CART_CONTENT_SELECTOR", () => {
+    for (const zone of [".summary-product", ".cart-bottom", ".checkout-button", ".checkout-button-empty"]) {
+      expect(utils.CART_CONTENT_SELECTOR.split(", ")).toContain(zone);
+    }
+  });
+
+  it("порожні/некоректні аргументи не закривають і не кидають", () => {
+    expect(utils.shouldCloseCartOnClick(null, dialog, true)).toBe(false);
+    expect(utils.shouldCloseCartOnClick(wrapper, null, true)).toBe(false);
+    expect(utils.shouldCloseCartOnClick({}, dialog, true)).toBe(false);
+  });
+});

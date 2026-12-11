@@ -377,6 +377,31 @@ async function fetchWithRetry(
   throw lastError;
 }
 
+// Зони вмісту кошика: клік у них (на мобайлі) НЕ закриває модалку. Усе інше всередині
+// <dialog> (.cart-wrap, .order-summary, порожня частина #cart-container, .cart-close-btn-wr) —
+// це розтягнуті на весь екран обгортки, тобто візуально «оверлей».
+const CART_CONTENT_SELECTOR = [
+  ".summary-product",
+  ".cart-bottom",
+  ".checkout-button",
+  ".checkout-button-empty",
+  ".cart-inner-empty-text",
+  ".cart-inner-empty-wrap",
+].join(", ");
+
+// Чи закривати кошик за кліком усередині <dialog>.
+// target === dialog (backdrop) закриває завжди. На мобайлі (isMobile) оверлей — це ще й
+// «порожні» обгортки панелі, тож закриваємо, якщо клік не влучив у зону вмісту.
+// На десктопі клік у панелі нічого не закриває.
+// closest() працює й на відʼєднаному вузлі (кошик перерендерюється через innerHTML).
+function shouldCloseCartOnClick(target, dialog, isMobile) {
+  if (!target || !dialog) return false;
+  if (target === dialog) return true;
+  if (!isMobile) return false;
+  if (typeof target.closest !== "function") return false;
+  return !target.closest(CART_CONTENT_SELECTOR);
+}
+
 window.RaeCartUtils = Object.freeze({
   WFP_CURRENCY,
   WFP_DEFAULT_PSP,
@@ -410,6 +435,8 @@ window.RaeCartUtils = Object.freeze({
   getCartWithExpiry,
   normalizeCartItems,
   fetchWithRetry,
+  CART_CONTENT_SELECTOR,
+  shouldCloseCartOnClick,
 });
 
 // ==============================
@@ -494,7 +521,7 @@ window.Webflow.push(() => {
     const product = button?.closest(".product");
     if (!product) {
       console.warn("addToCart: .product не знайдено для кнопки", button);
-      return;
+      return false;
     }
 
     const rawName = product.dataset.name;
@@ -538,7 +565,7 @@ window.Webflow.push(() => {
 
     if (!rawName || Number.isNaN(price)) {
       console.warn("addToCart: відсутня назва або невалідна ціна в data-* атрибутах", { rawName, rawPrice });
-      return;
+      return false;
     }
 
     // const variantParts = [size, material].filter(Boolean);
@@ -556,19 +583,25 @@ window.Webflow.push(() => {
     setCartWithExpiry(cart);
     renderCart();
     updateGlobalCartQuantity();
+    return true;
   }
 
   document.addEventListener("click", (e) => {
     const btn = e.target.closest(".js-add-to-cart");
     if (!btn) return;
     if (btn.tagName === "A") e.preventDefault();
-    addToCart(btn);
+    // Невдале додавання (немає назви/ціни) — нічого не відкриваємо й не редіректимо
+    if (!addToCart(btn)) return;
 
     if (CART_PAGE_URL) {
       setTimeout(() => {
         window.location.href = CART_PAGE_URL;
       }, 100);
+      return;
     }
+
+    // Кошик уже оновлений (renderCart) — одразу показуємо модалку
+    openCartAfterAdd();
   });
 
   // Інкремент/декремент
@@ -796,61 +829,99 @@ window.Webflow.push(() => {
     touchScrollGuard.unlock();
   }
 
-  if (cartGlobalToggle && cartGlobalHolder) {
-    cartGlobalToggle.setAttribute('aria-controls', 'cart-global-main');
-    cartGlobalToggle.setAttribute('aria-expanded', 'false');
-    cartGlobalHolder.setAttribute('aria-label', 'Кошик');
+  const isMobileViewport = () => window.matchMedia('(max-width: 767px)').matches;
+  // Брейкпойнти Webflow main/medium: до 991px кошик показано повноекранним оверлеєм
+  // (на 768–991 теж), тож закриття по оверлею діє на всіх цих ширинах. Десктоп ≥992 — backdrop.
+  const isOverlayViewport = () => window.matchMedia('(max-width: 991px)').matches;
 
-    cartGlobalToggle.addEventListener('click', function(){
-      cartGlobalHolder.showModal();
-      cartGlobalToggle.setAttribute('aria-expanded', 'true');
-      if (window.matchMedia('(max-width: 767px)').matches) {
-        lockBackgroundScroll();
-      }
+  // Подвійний клік/тап по «додати» не повинен одразу закрити щойно відкритий кошик:
+  // другий тап влучає в оверлей під пальцем. Закриття по кліку ігноруємо короткий час після відкриття.
+  const CART_OPEN_CLOSE_GUARD_MS = 400;
+  let cartOpenedAt = 0;
+  const isCartJustOpened = () => Date.now() - cartOpenedAt < CART_OPEN_CLOSE_GUARD_MS;
+
+  // Єдине місце відкриття: перемикачі й add-to-cart. Повторний showModal() на вже
+  // відкритому <dialog> кидає InvalidStateError, тому відкриваємо лише закритий.
+  function openCartModal(holder, toggleBtn) {
+    if (!holder) return;
+    if (!holder.open) {
+      holder.showModal();
+      cartOpenedAt = Date.now();
+    }
+    toggleBtn?.setAttribute('aria-expanded', 'true');
+    if (isMobileViewport()) lockBackgroundScroll();
+  }
+
+  // Після додавання: модалка сторінки товару, інакше глобальна; немає жодної — нічого.
+  function openCartAfterAdd() {
+    if (cartProductHolder) openCartModal(cartProductHolder, cartToggleProductBtn);
+    else if (cartGlobalHolder) openCartModal(cartGlobalHolder, cartGlobalToggle);
+  }
+
+  // Рух пальця/курсора між натисканням і click понад цей поріг — це свайп/скрол, а не тап.
+  const CLICK_MOVE_TOLERANCE_PX = 10;
+
+  // Закриття кошика кліком по оверлею. Логіка рішення — у чистій shouldCloseCartOnClick.
+  function bindCartOverlayClose(holder) {
+    let downX = null;
+    let downY = null;
+
+    holder.addEventListener('pointerdown', function (e) {
+      downX = e.clientX;
+      downY = e.clientY;
+    }, true);
+
+    holder.addEventListener('click', function (e) {
+      // e.detail === 0 — клік з клавіатури, без координат
+      const moved = downX !== null && e.detail !== 0 &&
+        (Math.abs(e.clientX - downX) > CLICK_MOVE_TOLERANCE_PX ||
+         Math.abs(e.clientY - downY) > CLICK_MOVE_TOLERANCE_PX);
+      downX = null;
+      downY = null;
+      if (moved) return;
+      if (isCartJustOpened()) return;
+      if (shouldCloseCartOnClick(e.target, holder, isOverlayViewport())) holder.close();
     });
+  }
 
-    cartGlobalHolder.addEventListener('click', function(e){
-      if (e.target === cartGlobalHolder) cartGlobalHolder.close();
-    });
+  function setupCartModal(holder, toggleBtn, closeBtn) {
+    if (!holder) return;
+    holder.setAttribute('aria-label', 'Кошик');
 
-    cartGlobalHolder.addEventListener('close', function(){
-      cartGlobalToggle.setAttribute('aria-expanded', 'false');
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-controls', holder.id);
+      toggleBtn.setAttribute('aria-expanded', 'false');
+      toggleBtn.addEventListener('click', function () {
+        openCartModal(holder, toggleBtn);
+      });
+    }
+
+    bindCartOverlayClose(holder);
+
+    holder.addEventListener('close', function () {
+      toggleBtn?.setAttribute('aria-expanded', 'false');
       unlockBackgroundScroll();
     });
 
-    closeCartGlobalBtn?.addEventListener('click', function(){
-      cartGlobalHolder.close();
-    })
-  }
-
-  if (cartToggleProductBtn && cartProductHolder) {
-    cartToggleProductBtn.setAttribute('aria-controls', 'cart-product-main');
-    cartToggleProductBtn.setAttribute('aria-expanded', 'false');
-    cartProductHolder.setAttribute('aria-label', 'Кошик');
-
-    cartToggleProductBtn.addEventListener('click', function () {
-      cartProductHolder.showModal();
-      cartToggleProductBtn.setAttribute('aria-expanded', 'true');
-      if (window.matchMedia('(max-width: 767px)').matches) {
-        lockBackgroundScroll();
-      }
-    });
-
-    cartProductHolder.addEventListener('click', function (e) {
-      if (e.target === cartProductHolder) cartProductHolder.close();
-    });
-
-    cartProductHolder.addEventListener('close', function () {
-      cartToggleProductBtn.setAttribute('aria-expanded', 'false');
-      unlockBackgroundScroll();
-    });
-
-    closeCartProductBtn?.addEventListener('click', function () {
-      cartProductHolder.close();
+    // Хрестик теж під захистом: після відкриття він опиняється під пальцем на мобайлі
+    closeBtn?.addEventListener('click', function () {
+      if (isCartJustOpened()) return;
+      holder.close();
     });
   }
 
+  // Кастомний код сторінки товару (Webflow) слухає touchstart/touchmove/touchend/wheel на window
+  // й перемикає товар свайпом/колесом. Поки відкрита модалка кошика, гасимо ці події на document
+  // (бульбашкова фаза, перед window). touchScrollGuard теж на document — stopPropagation не
+  // перешкоджає іншим слухачам того самого вузла, тож він працює як і раніше.
+  ['touchstart', 'touchmove', 'touchend', 'wheel'].forEach(function (type) {
+    document.addEventListener(type, function (e) {
+      if (e.target instanceof Element && e.target.closest('dialog[open]')) e.stopPropagation();
+    });
+  });
 
+  setupCartModal(cartGlobalHolder, cartGlobalToggle, closeCartGlobalBtn);
+  setupCartModal(cartProductHolder, cartToggleProductBtn, closeCartProductBtn);
 
   // ЧЕК-АУТ
   // ==============================
