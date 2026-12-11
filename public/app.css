@@ -41,6 +41,28 @@ html.no-scroll {
   .cart-btn.is-global{
     transition: background-color 0.2s ease-in-out, color 0.2s ease-in-out;
   }
+
+  /* Головна: уся обгортка (смуга з фоном/блюром і кнопка) згасає, коли верх секції
+     .philosophy-in-interior зайшов у viewport (і лишається схованою нижче). Класи ставить app.js
+     на .cart-visibility-wr: is-cart-faded — згасання, is-cart-hidden — display:none після нього.
+     Специфічність .cart-visibility-wr.is-cart-hidden перебиває вбудований Webflow-стиль
+     `.cart-visibility-wr { display: block }`. is-cart-faded НЕ ставиться, поки відкрита модалка
+     (вона всередині обгортки: pointer-events успадковується, display:none її сховав би). */
+  .cart-visibility-wr {
+    transition: opacity 0.5s ease;
+  }
+  .cart-visibility-wr.is-cart-faded {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .cart-visibility-wr.is-cart-hidden {
+    display: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cart-visibility-wr {
+      transition: none;
+    }
+  }
   @media(width < 768px){
     #cart-global-main::backdrop {
         background: rgba(0, 0, 0, 0.2);

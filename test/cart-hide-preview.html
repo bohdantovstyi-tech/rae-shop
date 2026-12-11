@@ -1,0 +1,47 @@
+<!doctype html>
+<!-- Харнес згасання глобальної кнопки кошика над секцією .philosophy-in-interior (без Webflow).
+     Структура — як на головній staging: .cart-visibility-wr > #cart-global-el > ... > #cart-global-toggle-btn,
+     модалка #cart-global-main усередині обгортки. Відкривати через http (напр. python3 -m http.server з кореня). -->
+<html lang="uk">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Rae cart — hide over section</title>
+  <style>
+    body { margin: 0; font-family: sans-serif; }
+    /* як вбудований стиль Webflow на головній */
+    .cart-visibility-wr { display: block; }
+    .cart-global { position: fixed; right: 16px; bottom: 16px; z-index: 10; }
+    .cart-btn { display: flex; gap: 8px; padding: 12px 16px; background: #111; color: #fff; cursor: pointer; }
+    .spacer { height: 1200px; background: linear-gradient(#eee, #ccc); }
+    .philosophy-in-interior { height: 800px; background: #fa5507; color: #fff; }
+  </style>
+  <link rel="stylesheet" href="../public/app.css" />
+</head>
+<body>
+  <div class="cart-visibility-wr">
+    <div id="cart-global-el" class="cart-global">
+      <div class="cart-global-btn">
+        <div id="cart-global-toggle-btn" class="cart-btn is-global">
+          <div class="cart-btn-main"><div>(<span class="cart-total-quantity">0</span>)</div><div>КОШИК</div></div>
+        </div>
+      </div>
+    </div>
+    <dialog id="cart-global-main">
+      <div style="background:#fff;padding:24px;margin:40px auto;max-width:320px">
+        <p>Глобальний кошик (харнес)</p>
+        <div data-cart-global-button="close">Закрити</div>
+      </div>
+    </dialog>
+  </div>
+
+  <section class="spacer" id="before">Перед секцією</section>
+  <section class="philosophy-in-interior" id="target">philosophy-in-interior</section>
+  <section class="spacer" id="after">Після секції</section>
+
+  <script>
+    window.Webflow = { push: (fn) => fn() };
+  </script>
+  <script src="../public/app.js"></script>
+</body>
+</html>

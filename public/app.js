@@ -984,6 +984,129 @@ window.Webflow.push(() => {
   setupCartModal(cartGlobalHolder, cartGlobalToggle, closeCartGlobalBtn);
   setupCartModal(cartProductHolder, cartToggleProductBtn, closeCartProductBtn);
 
+  // ГЛОБАЛЬНИЙ КОШИК НА ГОЛОВНІЙ: уся обгортка .cart-visibility-wr видима лише ВИЩЕ секції .philosophy-in-interior
+  // ==============================
+  // Фази обгортки:
+  //   shown   — видима;
+  //   fading  — згасає (клас is-cart-faded: opacity 0 за 0.5s, pointer-events: none);
+  //   faded   — згасла, display:none ще не поставлено (мить між кінцем згасання й hidden);
+  //   hidden  — клас is-cart-hidden (display: none), ставиться ПІСЛЯ завершення згасання.
+  // «Приховано» = верх секції зайшов у viewport (top < нижнього краю): на секції й усіх блоках нижче
+  // обгортка не повертається. Показ — лише коли секція повністю нижче viewport: знімаємо display:none,
+  // примусовий reflow, і лише тоді is-cart-faded, щоб transition спрацював. Швидка прокрутка туди-назад
+  // скасовує згасання без display:none (transition розвертається з поточного opacity).
+  // Модалка #cart-global-main лежить усередині обгортки: поки вона відкрита, обгортку НЕ згасаємо й не
+  // ховаємо (pointer-events успадковується, display:none сховав би діалог); після close — перевіряємо знову.
+  (function setupCartBtnHideOverSection() {
+    const section = document.querySelector('.philosophy-in-interior');
+    const wrap = document.querySelector('.cart-visibility-wr');
+    const btn = cartGlobalToggle;
+    if (!section || !wrap || !btn || typeof IntersectionObserver !== 'function') return;
+
+    const FADED_CLASS = 'is-cart-faded';
+    const HIDDEN_CLASS = 'is-cart-hidden';
+    const FADE_MS = 500;
+    const FADE_SAFETY_MS = 550; // страховий таймер, якщо transitionend не прийде
+    const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+    let phase = 'shown';
+    let isCoveredBySection = false; // верх секції зайшов у viewport (або вже вище нього)
+    let fadeTimer = null;
+
+    const isModalOpen = () => Boolean(cartGlobalHolder && cartGlobalHolder.open);
+
+    // Фокус не лишаємо на кнопці, що згасає/зникає
+    function blurIfFocusInside(container) {
+      const active = document.activeElement;
+      if (active && active !== document.body && container.contains(active)) active.blur();
+    }
+
+    function tryHide() {
+      if (phase !== 'faded' || !isCoveredBySection || isModalOpen()) return;
+      blurIfFocusInside(wrap);
+      wrap.classList.add(HIDDEN_CLASS);
+      phase = 'hidden';
+    }
+
+    function onFadeEnd() {
+      clearTimeout(fadeTimer);
+      fadeTimer = null;
+      if (phase !== 'fading') return; // розвернули назад, поки згасала
+      if (isModalOpen()) { // модалку відкрили посеред згасання — повертаємо обгортку
+        show();
+        return;
+      }
+      phase = 'faded';
+      tryHide();
+    }
+
+    function startFade(isInstant) {
+      if (isModalOpen()) return; // див. коментар вище: з відкритою модалкою не згасаємо
+      blurIfFocusInside(btn);
+      wrap.classList.add(FADED_CLASS);
+      if (isInstant || reducedMotionQuery.matches) {
+        phase = 'faded';
+        tryHide();
+        return;
+      }
+      phase = 'fading';
+      clearTimeout(fadeTimer);
+      fadeTimer = setTimeout(onFadeEnd, FADE_SAFETY_MS);
+    }
+
+    function show() {
+      clearTimeout(fadeTimer);
+      fadeTimer = null;
+      if (phase === 'shown') return;
+      if (phase === 'hidden') {
+        wrap.classList.remove(HIDDEN_CLASS);
+        // Reflow: обгортка вже у DOM з opacity 0, інакше transition до 1 не спрацює
+        void wrap.offsetWidth;
+      }
+      wrap.classList.remove(FADED_CLASS);
+      phase = 'shown';
+    }
+
+    wrap.addEventListener('transitionend', function (e) {
+      if (e.target === wrap && e.propertyName === 'opacity') onFadeEnd();
+    });
+
+    // Модалку закрили — якщо верх секції вже у viewport (або вище), згасаємо обгортку й ховаємо
+    cartGlobalHolder?.addEventListener('close', function () {
+      applyState(isCoveredBySection, false);
+    });
+
+    // isInstant: перше визначення стану (завантаження/перезавантаження посеред чи внизу сторінки,
+    // якір, відновлена прокрутка) — ховаємо без анімації, щоб кнопка не мерехтіла
+    function applyState(covered, isInstant) {
+      isCoveredBySection = covered;
+      if (covered) {
+        if (phase === 'shown') startFade(isInstant);
+        else if (phase === 'faded') tryHide();
+      } else {
+        show();
+      }
+    }
+
+    // Початкове позиціонування (якір, відновлена браузером прокрутка) може статися вже після
+    // першого розрахунку — тож «без анімації» діє, доки сторінка не завантажилась + короткий запас.
+    const INITIAL_INSTANT_MS = 400;
+    let loadedAt = document.readyState === 'complete' ? performance.now() : null;
+    window.addEventListener('load', function () { loadedAt = performance.now(); }, { once: true });
+    const isInitialPhase = () => loadedAt === null || performance.now() - loadedAt < INITIAL_INSTANT_MS;
+
+    applyState(section.getBoundingClientRect().top < window.innerHeight, true);
+
+    // Стан беремо з boundingClientRect.top, а не з isIntersecting: коли секцію проскролили повністю
+    // вниз (вона вище viewport), isIntersecting = false, але кнопка має лишатися схованою.
+    const observer = new IntersectionObserver(function (entries) {
+      const lastEntry = entries[entries.length - 1];
+      const viewportBottom = lastEntry.rootBounds ? lastEntry.rootBounds.bottom : window.innerHeight;
+      applyState(lastEntry.boundingClientRect.top < viewportBottom, isInitialPhase());
+    }, { threshold: 0 });
+    observer.observe(section);
+  })();
+
   // ДОСТУПНІСТЬ: Webflow-елементи — звичайні div, тож роль, фокус і підпис ставить скрипт.
   // ==============================
   function makeButton(el, label) {

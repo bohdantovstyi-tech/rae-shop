@@ -230,6 +230,39 @@ Webflow на брейкпойнті medium прибирає з `.sum-wrap` бл�
 в межах відступів. Кошик сторінки товару (`#cart-product-main`) на планшеті — повноекранний з
 блюром `::backdrop`, ці правила його не стосуються.
 
+## Глобальна кнопка кошика на головній: згасання над секцією
+
+| Хук | Призначення |
+|---|---|
+| `.cart-visibility-wr` | Обгортка всього глобального кошика (`#cart-global-el` + `<dialog id="cart-global-main">`). Скрипт ставить на неї класи стану |
+| `.philosophy-in-interior` | Секція-тригер (лише головна). Кнопка видима **лише вище** неї |
+| `#cart-global-toggle-btn` (`.cart-btn.is-global`) | Лежить усередині обгортки; `transition` кнопки (hover-фон) не змінюється |
+
+Логіка `setupCartBtnHideOverSection` (`app.js`, `IntersectionObserver`, threshold 0). Умова «приховано» —
+`boundingClientRect.top` секції < нижнього краю viewport: коли верх секції зайшов у viewport, уся обгортка
+(смуга з фоном/блюром і кнопка) згасає 0.5s ease, потім обгортка отримує `display: none`; на самій секції й **усіх блоках нижче** (секцію
+проскролили повністю) кнопка НЕ повертається. Показ лише коли секція повністю нижче viewport
+(`top >= bottom`): знімається `display:none`, reflow, `opacity` → 1 за 0.5s.
+
+Класи на `.cart-visibility-wr` (ставить скрипт, у Webflow не задавати): `is-cart-faded` (на самій обгортці
+`opacity:0; pointer-events:none`) і `is-cart-hidden` (`display:none`, ставиться після `transitionend` по
+`opacity` або через 550 мс; специфічність `.cart-visibility-wr.is-cart-hidden` перебиває вбудований
+Webflow-стиль `.cart-visibility-wr { display: block }`). Стилі — `public/app.css`: `transition: opacity 0.5s ease` на `.cart-visibility-wr`; `transitionend` слухається
+на обгортці.
+
+- Швидка прокрутка туди-назад до завершення згасання `display:none` не ставить (transition розвертається).
+- Поки відкрита `#cart-global-main` (вона всередині обгортки, а `pointer-events` успадковується і `display:none`
+  сховав би її), обгортку **не згасаємо й не ховаємо**; модалка завжди видима й клікабельна. Після `close`, якщо
+  верх секції у viewport або вище, обгортка згасає й ховається. Модалку відкрили посеред згасання — згасання скасовується.
+- Фокус на кнопці знімається (`blur`) на початку згасання; під час згасання `pointer-events: none` на обгортці.
+- `prefers-reduced-motion: reduce` — `transition: none` на `.cart-visibility-wr`, без анімації (одразу `display:none` / показ).
+- Початковий стан (завантаження/перезавантаження посеред чи внизу сторінки, якір) — без анімації протягом
+  ~400 мс після `load`.
+- Немає `.philosophy-in-interior`, `.cart-visibility-wr` або `#cart-global-toggle-btn` (сторінки товару) — нічого не робить.
+- `updateGlobalCartQuantity` ставить `display:flex` на `#cart-global-el` (всередині обгортки) — не конфліктує:
+  ховається саме `.cart-visibility-wr`. Перейменування цих класів у Webflow мовчки вимикає поведінку.
+- Харнес: `test/cart-hide-preview.html` (без фону на `.cart-global-btn`).
+
 ## Доступність (клавіатура, ролі, фокус)
 
 Webflow-елементи нижче — звичайні `div` без ролі, тож **атрибути ставить `app.js`** (у Webflow
