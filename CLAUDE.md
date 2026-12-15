@@ -23,6 +23,7 @@ comments and commit messages in Ukrainian too; identifiers in English.
 | env vars, local tunnel, deploy | [docs/env.md](docs/env.md) |
 | going to prod, open items (incl. **price-check blocker**) | [docs/prod-checklist.md](docs/prod-checklist.md) |
 | DOM logic in `app.js` or Webflow markup | [docs/dom-hooks.md](docs/dom-hooks.md) — selector contract |
+| analytics (Clarity, GA4, Meta Pixel), cookie banner, activation | [docs/analytics.md](docs/analytics.md) |
 | Figma → Webflow, frontend logic | agent `frontend` |
 | functions, payments, integrations | agent `backend` |
 | verifying frontend work | agent `tester` |
@@ -56,8 +57,9 @@ cycle.
 - **No build step**: `public/` is published as-is, so `public/app.js` is what the browser
   loads — no `import`/`export`, no `process.env`.
 
-Key files: `public/app.js` (single IIFE), `test/app-utils.test.js`, `test/local-preview.html`
-(harness without Webflow), `netlify/functions/{checkout,wfp-callback,cleanup-orders}.js`,
+Key files: `public/app.js` (single IIFE), `public/analytics.js` (separate IIFE, off by default),
+`test/{app,analytics}-utils.test.js`, `test/local-preview.html`, `test/analytics-preview.html`
+(harnesses without Webflow), `netlify/functions/{checkout,wfp-callback,wfp-return,cleanup-orders}.js`,
 `netlify/functions/utils/*` (each module has a `*.test.js`), `scripts/replay-callback.js`.
 
 ## Invariants

@@ -224,6 +224,66 @@ text/plain з JSON, form-urlencoded (звичайні пари, JSON як тіл
 (`maskSensitiveFields`). Персональні дані покупця (email, телефон, ім'я, адреса доставки) там
 **не** маскуються, тож тільки для локальних тестів, у проді не задавати.
 
+## Повернення покупця (returnUrl → wfp-return)
+
+Після оплати WFP повертає браузер покупця на `returnUrl` методом **POST** з полями транзакції
+(`application/x-www-form-urlencoded`). Статична сторінка Webflow POST не прийме й статусу не знає,
+тому `WFP_RETURN_URL` вказує на функцію-перехідник
+`https://rae-shop.netlify.app/.netlify/functions/wfp-return` (локально — URL тунелю), а та
+відповідає `303 See Other` на сторінку Webflow. `checkout.js` не змінювався: він і так бере
+`returnUrl` лише з env.
+
+```
+POST → parseCallbackBody → resolveWfpSecret → validateCallbackFields + HMAC (як у колбеку)
+  ├ підпис валідний + Approved                         → RAE_THANK_YOU_URL?order=RAE_…&status=approved
+  ├ підпис валідний + InProcessing/inProcessing/Pending/WaitingAuthComplete
+  │                                                    → RAE_THANK_YOU_URL?order=RAE_…&status=pending
+  ├ підпис валідний + Declined/Expired/Refunded/Voided/RefundInProcessing
+  │                                                    → RAE_PAYMENT_FAILED_URL?order=RAE_…
+  └ підпис невалідний / немає / сміття / live без секрету
+                                                       → RAE_THANK_YOU_URL (без order і status)
+GET/інші методи (покупець оновив/відкрив URL)          → RAE_THANK_YOU_URL (без order і status)
+```
+
+**Fail-soft.** На «Оплата не пройшла» ведемо **лише** при валідному підписі і явному фінальному
+статусі невдачі. Невалідний чи відсутній підпис — це не доказ відмови: поля returnUrl у доці WFP
+не описані й на реальному POST не звірені, а live-секрет може бути хибним. Якби такі повернення
+вели на «не пройшла», кожен покупець, що реально заплатив, бачив би відмову й міг заплатити
+вдруге. Тому вони отримують нейтральне «Дякуємо» без `status` (подія «покупка» не стріляє), а
+розбіжність видно в лозі `[wfp-return]` (`isSignatureValid: false`, `signaturePresent`,
+`invalidFields`). Підробка нічого не дає: без валідного підпису ні `order`, ні `status` у URL
+не потрапляють.
+
+- **Поля й підпис.** Офіційна дока описує `returnUrl` лише як «URL, на який система
+  перенаправляє клієнта з результатом платежу» (https://wiki.wayforpay.com/view/852102), без
+  переліку полів. Вважаємо їх такими ж, як у serviceUrl-колбеку, і перевикористовуємо
+  `validateCallbackFields` + `buildCallbackBaseString` + `safeEqual`
+  (`utils/wfp-return.js` → `verifyReturnSignature`). **Не звірено на реальному POST** — пункт
+  у [prod-checklist.md](prod-checklist.md). Статуси — https://wiki.wayforpay.com/en/view/852131.
+- **GET → «Дякуємо» без статусу**, а не «не пройшла»: GET — це оновлення сторінки або відкрите
+  посилання вже після оплати; лякати покупця відмовою без підстав гірше. Без `status` фронт не
+  повинен слати подію «покупка». У кабінеті WFP є перемикач «Выключить отправку POST на
+  returnUrl» — його не вмикати, інакше всі повернення стануть «невідомими».
+- **`order`** у query — лише `RAE_` + 8 цифр **і** лише з валідним підписом (тобто лише для
+  approved / pending / failed). Більше в URL
+  нічого (email, телефон, картка, сума — ні). Хост і шлях — тільки з env, з тіла нічого не
+  береться (немає open redirect).
+- **Env не задано або не `https:`** → `console.error` з назвою змінної і `200` з простою
+  HTML-сторінкою українською (текст за результатом, без посилання: адреси сайту ми не знаємо).
+- **Стан замовлення не змінює і листів не шле** — це лише колбек `serviceUrl`. Перехідник нічого
+  не підписує, тож «оракулом» підпису не є. У лог: `method`, `orderReference` і
+  `transactionStatus` (обрізані до 64), `isSignatureValid`, `outcome`; при невалідному підписі
+  ще `signaturePresent` і `invalidFields`. Підпис і сирі поля не логуються.
+- **Обмеження.** Валідне підписане тіло можна переслати повторно (replay) — це лише ще раз
+  покаже «Дякуємо». Тому подія «покупка» в аналітиці має дедуплікуватись за `order` на фронті;
+  джерело правди про оплату — колбек і лист, не цей редірект.
+- **Тіло-сміття не валить функцію.** `normalizeReturnData` зводить тіло до рядків: вкладені
+  об'єкти й масиви стають `""` (`{"amount":{"toString":1}}` не кидає TypeError, а
+  `orderReference: ["RAE_…"]` не проходить як рядок). Будь-який непередбачений виняток —
+  `console.error` лише з `err.name` і нейтральне «Дякуємо» без параметрів, не 500.
+- Відповіді з `Cache-Control: no-store`. Тести: `utils/wfp-return.test.js`,
+  `__tests__/wfp-return.test.js`.
+
 ## Фронт: надійність checkout
 
 - **Таймаут і повтори** (`fetchWithRetry`): 10 с на спробу (`AbortController`), 2 повтори з

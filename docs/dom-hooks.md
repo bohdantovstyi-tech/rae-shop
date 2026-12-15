@@ -288,3 +288,21 @@ Webflow-елементи нижче — звичайні `div` без ролі, 
 - **Видимий фокус:** `:focus-visible` в `public/app.css`: біле кільце + чорна тінь (на смузі checkout — біле кільце всередині смуги). Селектори з префіксом `html body`, щоб перебити Webflow-правило `[tabindex]:focus-visible` (синій outline); товщина `max(0.125rem, 2px)` (на 1280 root 12.8px). Кільце показується **лише коли `<html>` має клас `rae-kbd`** (селектори в `app.css` — `html.rae-kbd body …:focus-visible`): `app.js` додає його на `keydown` навігаційної клавіші (`RaeCartUtils.isKeyboardNavKey`: Tab, Enter, Space, Esc, стрілки, Home/End, PageUp/Down) і знімає на `pointerdown`/`mousedown`/`touchstart`. Так тап/клік не лишає кільця на мобайлі/планшеті (iOS Safari вмикав `:focus-visible` після програмного `focus()` на діалог і повернення фокуса). Клас `rae-kbd` ставить скрипт — у Webflow його не задавати. Нова кнопка → додати селектор у блок `html.rae-kbd body …:focus-visible`.
 - **Порожній глобальний кошик** (`#cart-global-main`): посилання `.checkout-button-empty` ховається правилом `app.css` (`display:none`, ми вже в каталозі); у `#cart-product-main` лишається. Фокусованих елементів у ньому нема — закриття Esc.
 - Нова кнопка кошика → додати її селектор у `KEYBOARD_BUTTON_SELECTOR` (`app.js`) і `makeButton(...)`, а в `app.css` — у блок `:focus-visible`.
+
+## Аналітика: кукі-банер і сторінка «Дякуємо» (`public/analytics.js`)
+
+Це хуки **`analytics.js`**, а не `app.js` (скрипт у Head Webflow, раніше за `app.js`). Поки
+`ANALYTICS_CONFIG.enabled === false`, нічого з нижченаведеного не чіпається. Опис — [analytics.md](analytics.md).
+
+| Хук | Призначення |
+|---|---|
+| `[data-rae-cookie-banner]` | Кукі-банер (лише інформує). У Webflow **прихований за замовчуванням** (`display:none`). Скрипт при `enabled:true` і поки банер не закривали: додає клас `is-visible`, прибирає `aria-hidden`/`hidden`, а якщо computed `display` усе ще `none` — ставить inline `display` (значення з `data-rae-cookie-banner-display`, інакше `block`; для flex-банера задай `data-rae-cookie-banner-display="flex"` або стилізуй `.is-visible` у Designer). Тобто `app.css` не потрібен |
+| `[data-rae-cookie-banner-close]` | Кнопка закриття **всередині** банера. Клік ховає банер (`display:none`, `aria-hidden="true"`, знімає `is-visible`) і пише `rae_cookie_banner_closed` у localStorage на 12 місяців. Не-`button` отримує `role="button"` і `tabindex="0"`, Enter/Space = клік (`<a href>`: Enter нативний, `preventDefault` на кліку). Кнопки «Відхилити» немає — рішення бізнесу |
+| `[data-rae-thank-you]` | Маркер сторінки «Дякуємо» (довільний елемент, напр. секція). Без нього `purchase` не стріляє. Ставиться **лише** на сторінку успішної оплати, не на сторінку «Оплата не пройшла» |
+
+Відсутність банера/кнопки — не помилка (нічого не відбувається). Ключі localStorage аналітики:
+`rae_cookie_banner_closed`, `rae_pending_purchase`, `rae_analytics_sent_orders`, `rae_analytics_debug`.
+
+Хуки `app.js` для аналітики нових класів не додають: `view_item` шукає `.product` + радіо
+`input[name="product-color"|"product-material"]` у `[data-item="product-wrapper"]` (або єдиний `.product`
+на сторінці); решта подій — з дій кошика, що вже описані вище.

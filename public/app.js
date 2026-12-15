@@ -485,6 +485,45 @@ window.Webflow.push(() => {
   // увімкнути (див. docs/prod-checklist.md, розділ 4).
   const CART_PAGE_URL = "";
 
+  // АНАЛІТИКА (public/analytics.js, у Head Webflow). Файл може бути не підключений або вимкнений
+  // (enabled:false) — тоді виклик нічого не робить, а помилка аналітики ніколи не ламає кошик.
+  // items — позиції кошика (для «+1/−1» передаємо копію з cnt: 1).
+  function trackAnalytics(eventName, items) {
+    try {
+      const analytics = window.RaeAnalytics;
+      if (analytics && typeof analytics.track === "function") {
+        analytics.track(eventName, items, { currency: WFP_CURRENCY });
+      }
+    } catch (err) {
+      console.warn("Аналітика:", err);
+    }
+  }
+
+  // Чи аналітика ввімкнена (щоб не читати кошик дарма). Помилка -> false.
+  function isAnalyticsEnabled() {
+    try {
+      const analytics = window.RaeAnalytics;
+      return Boolean(analytics && typeof analytics.isEnabled === "function" && analytics.isEnabled());
+    } catch (err) {
+      return false;
+    }
+  }
+
+  // Зберегти очікувану покупку перед редіректом на оплату (purchase стріляє на сторінці «Дякуємо»).
+  function rememberPendingPurchase(orderReference, items) {
+    try {
+      const analytics = window.RaeAnalytics;
+      if (analytics && typeof analytics.rememberPendingPurchase === "function") {
+        analytics.rememberPendingPurchase(orderReference, items, WFP_CURRENCY);
+      }
+    } catch (err) {
+      console.warn("Аналітика:", err);
+    }
+  }
+
+  // "undefined"/"null"/порожнє в data-* -> ""
+  const cleanOption = (raw) => (!raw || raw === "undefined" || raw === "null" ? "" : raw);
+
   // СТОРІНКА ТОВАРУ
   // ==============================
   const isProductPage = !!document.querySelector('.product');
@@ -526,6 +565,34 @@ window.Webflow.push(() => {
   if (isProductPage && materialInputs.length) bindOptionInputs(materialInputs);
   if (isProductPage && colorInputs.length) bindOptionInputs(colorInputs);
 
+  // view_item: один раз на сторінку. Сторінка товару = картка `.product` у обгортці з радіо
+  // конфігурації; якщо радіо немає, а `.product` на сторінці рівно один — теж вона. Каталог
+  // (багато карток без радіо) подію не шле.
+  (function trackProductView() {
+    const products = Array.from(document.querySelectorAll('.product'));
+    const withOptions = products.find((product) => {
+      const scope = product.closest('[data-item="product-wrapper"]') || product;
+      return scope.querySelector('input[name="product-color"], input[name="product-material"]');
+    });
+    const product = withOptions || (products.length === 1 ? products[0] : null);
+    if (!product) return;
+    const price = parsePrice(product.dataset.price || "");
+    if (!product.dataset.name || Number.isNaN(price)) return;
+    const scope = product.closest('[data-item="product-wrapper"]') || product;
+    const checkedColor = scope.querySelector('input[name="product-color"]:checked');
+    const checkedMaterial = scope.querySelector('input[name="product-material"]:checked');
+    trackAnalytics("view_item", [{
+      rawName: product.dataset.name,
+      name: product.dataset.name,
+      price,
+      cnt: 1,
+      height: cleanOption(product.dataset.productHeight),
+      radius: cleanOption(product.dataset.productRadius),
+      material: cleanOption(checkedMaterial ? checkedMaterial.dataset.material || checkedMaterial.getAttribute('value') : product.dataset.productMaterial),
+      color: cleanOption(checkedColor ? checkedColor.dataset.color || checkedColor.getAttribute('value') : product.dataset.productColor),
+    }]);
+  })();
+
   // Зображення варіантів: .product-images-list [data-color][data-material] (на самому
   // <img> або на обгортці з <img>). Дублікати слайдів Swiper (loop) пропускаємо.
   function collectVariantImages() {
@@ -555,7 +622,6 @@ window.Webflow.push(() => {
     const rawPrice = product.dataset.price || "";
     const price = parsePrice(rawPrice);
 
-    const cleanOption = (raw) => (!raw || raw === "undefined" || raw === "null" ? "" : raw);
     const height = cleanOption(product.dataset.productHeight);
     const radius = cleanOption(product.dataset.productRadius);
 
@@ -604,12 +670,19 @@ window.Webflow.push(() => {
       (item) => item.rawName === rawName && item.price === price && item.height === height && item.radius === radius && item.material === material && item.color === color
     );
 
-    if (existing) existing.cnt = toCount(existing.cnt) + 1;
-    else cart.push({ rawName, name, imgSrc, price, cnt: 1, productPageLink, height, radius, material, color, colorSample, colorValue, materialValue });
+    let addedItem;
+    if (existing) {
+      existing.cnt = toCount(existing.cnt) + 1;
+      addedItem = existing;
+    } else {
+      addedItem = { rawName, name, imgSrc, price, cnt: 1, productPageLink, height, radius, material, color, colorSample, colorValue, materialValue };
+      cart.push(addedItem);
+    }
 
     setCartWithExpiry(cart);
     renderCart();
     updateGlobalCartQuantity();
+    trackAnalytics("add_to_cart", [{ ...addedItem, cnt: 1 }]);
     return true;
   }
 
@@ -680,27 +753,34 @@ window.Webflow.push(() => {
     setCartWithExpiry(cart);
     renderCart();
     updateGlobalCartQuantity();
+    // «+» у кошику — це ще одна одиниця в кошик (quantity 1)
+    trackAnalytics("add_to_cart", [{ ...cart[index], cnt: 1 }]);
   }
 
   function decrementItem(index) {
     const cart = getCartWithExpiry();
     if (index < 0 || index >= cart.length) return;
     const current = cart[index] && typeof cart[index] === "object" ? toCount(cart[index].cnt) : 0;
+    const itemSnapshot = cart[index];
     if (current > 1) cart[index].cnt = current - 1;
     else cart.splice(index, 1);
     setCartWithExpiry(cart);
     renderCart();
     updateGlobalCartQuantity();
+    // «−» знімає одну одиницю (в т.ч. останню -> позиція зникла)
+    if (itemSnapshot && typeof itemSnapshot === "object") trackAnalytics("remove_from_cart", [{ ...itemSnapshot, cnt: 1 }]);
   }
 
   // Видалення
   function removeFromCart(index) {
     const cart = getCartWithExpiry();
     if (index < 0 || index >= cart.length) return;
-    cart.splice(index, 1);
+    const [removedItem] = cart.splice(index, 1);
     setCartWithExpiry(cart);
     renderCart();
     updateGlobalCartQuantity();
+    // видалення позиції цілком: у події — вся її кількість
+    if (removedItem && typeof removedItem === "object") trackAnalytics("remove_from_cart", [removedItem]);
   }
 
   document.addEventListener("click", (e) => {
@@ -903,6 +983,10 @@ window.Webflow.push(() => {
     if (!holder.open) {
       holder.showModal();
       cartOpenedAt = Date.now();
+      if (isAnalyticsEnabled()) {
+        const cartForAnalytics = getCartWithExpiry();
+        if (cartForAnalytics.length) trackAnalytics("view_cart", cartForAnalytics);
+      }
       // Фокус на сам діалог (а не на першому фокусованому — це міг би бути лого/невидимий елемент);
       // скрінрідер озвучує aria-label «Кошик», Tab іде з першої кнопки. Повернення фокуса на
       // перемикач при close() робить браузер.
@@ -1206,6 +1290,9 @@ window.Webflow.push(() => {
       return;
     }
 
+    // намір оформити: раз на клік (повтори fetch усередині fetchWithRetry події не дублюють)
+    trackAnalytics("begin_checkout", cart);
+
     try {
       // payload усередині try: будь-яка помилка повертає кнопку зі стану «Обробка...»
       const wfpPayload = buildWfpPayload(cart);
@@ -1222,6 +1309,7 @@ window.Webflow.push(() => {
 
       if (data && data.mode === "offline" && data.payUrl) {
         console.log("payUrl:", data.payUrl);
+        rememberPendingPurchase(data.orderReference, cart);
         if (ENABLE_AUTO_REDIRECT) {
           window.location.href = data.payUrl; // редірект на платіжну сторінку
         }
@@ -1230,6 +1318,7 @@ window.Webflow.push(() => {
 
       if (data && data.mode === "form" && data.wfp?.actionUrl && data.wfp?.fields) {
         console.log("Fallback to form POST:", data.wfp);
+        rememberPendingPurchase(data.wfp.fields.orderReference, cart);
         if (ENABLE_AUTO_REDIRECT) {
           postViaForm(data.wfp.actionUrl, data.wfp.fields);
         }

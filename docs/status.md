@@ -5,6 +5,9 @@
 
 ## Наступний крок
 
+Аналітика готова, чекає активації: ID від клієнта, сторінки Webflow «Дякуємо» (`data-rae-thank-you`)
+і «Оплата не пройшла», кукі-банер, env `WFP_RETURN_URL`/`RAE_THANK_YOU_URL`/`RAE_PAYMENT_FAILED_URL`,
+звірка полів returnUrl на sandbox-оплаті через тунель (prod-checklist, розділ 6). Далі — як раніше:
 Вибрати задачу з [prod-checklist.md](prod-checklist.md): блокер проду **серверна
 перевірка цін** (backend); вада кошика `.remove-btn` з розділу «6. UX» (frontend → tester).
 Знахідки security (середньо/низько) від 2026-12-10 — чекають рішення користувача.
@@ -20,6 +23,16 @@
 _Немає._
 
 ## Зроблено
+
+- **2026-12-15** — Основа аналітики **Clarity + GA4 + Meta Pixel**, вимкнена (`enabled:false` у
+  `public/analytics.js`); запуск — 3 ID + `true` + тег у Head Webflow (чекліст у
+  [analytics.md](analytics.md)). Аналітика вмикається автоматично без механіки згоди (рішення
+  користувача), банер `data-rae-cookie-banner` лише інформує. Події кошика з `app.js` (view_item,
+  add/remove_from_cart, view_cart, begin_checkout) і purchase на сторінці «Дякуємо» з дедупом;
+  `?order=` прибирається з адреси до тегів; межі сум; override конфігу лише на тестових хостах.
+  Новий перехідник `wfp-return` (returnUrl WFP → 303 на «Дякуємо»/«Оплата не пройшла», fail-soft:
+  без валідного підпису — нейтральне «Дякуємо»). tester: PASS (повна, 2 кола — друге після
+  доопрацювань за security), security: PASS ×2.
 
 - **2026-12-11** — Головна: кнопку кошика видно лише вище `.philosophy-in-interior`. Щойно верх
   секції заходить у viewport — `.cart-btn.is-global` згасає (opacity 0.5s ease, `.is-cart-faded`),
@@ -113,6 +126,12 @@ _Немає._
   `security` (`ce7b2ae`), `CLAUDE.md` англійською й скорочено (`bc5f3f9`).
 
 ## Відкладене
+
+- **Аналітика (2026-12-15):** перед запуском реклами з оптимізацією на Purchase — серверна конверсія
+  (GA4 Measurement Protocol + Meta CAPI з `orderReference` для дедупу), див. «Ризики» в
+  [analytics.md](analytics.md). Очищення кошика після оплати — пункт prod-checklist, розділ 6.
+  Захист у глибину (security, низько): якщо `replaceState` не вдався — не ініціалізувати теги на
+  сторінці з `order`.
 
 - **Дрібниці кошика (tester, 2026-12-11):** параметр `isMobile` у `shouldCloseCartOnClick`
   фактично означає «оверлейна ширина ≤991px» — перейменувати; тест на всі 6 зон
