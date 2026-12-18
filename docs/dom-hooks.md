@@ -117,7 +117,9 @@ localStorage — недовірені дані.
 лише обʼєкти з непорожньою назвою, `price > 0` і `cnt >= 1` (`price`/`cnt` приводяться до чисел,
 `cnt` — через `toCount`). Решта **мовчки відкидається** й зникає з localStorage при наступному
 записі. Кошик з невалідним `savedAt` (нечисловий, ≤ 0, у майбутньому) або старший за TTL
-вважається простроченим і видаляється. Кількість усюди (лічильник, сума, рядок, payload checkout)
+вважається простроченим і видаляється. Запис кошика — `{items, savedAt, currency}`, `currency` = `WFP_CURRENCY`
+(зараз `UAH`); запис з іншою валютою або без поля (старий кошик у попередній валюті) видаляється й читається як
+порожній кошик — ціни не переносяться між валютами. Кількість усюди (лічильник, сума, рядок, payload checkout)
 рахується однаково — `toCount`.
 
 ## Додавання в кошик
@@ -298,7 +300,7 @@ Webflow-елементи нижче — звичайні `div` без ролі, 
 |---|---|
 | `#cookie-banner` | Кукі-банер (клас `.cookie`). У Webflow **прихований за замовчуванням** (`display:none`). Показує його скрипт у Webflow Custom code (Footer, блок «Cookie banner»): `display:block`, поки немає чинної згоди. **Не** `analytics.js` |
 | `#cookie-btn` | Кнопка «Погодитись» всередині банера (це `div`: скрипт додає `role="button"`, `tabindex="0"`, Enter/Space = клік). Клік ховає банер, пише `localStorage.rae_cookie_consent` (мітка часу, мс) і шле подію `rae:cookie-consent` на `window`. Кнопки закриття/«Відхилити» немає — банер видно, доки людина не погодиться |
-| `[data-rae-thank-you]` | Маркер сторінки «Дякуємо» (довільний елемент, напр. секція). Без нього `purchase` не стріляє. Ставиться **лише** на сторінку успішної оплати, не на сторінку «Оплата не пройшла» |
+| `[data-rae-thank-you]` | Маркер сторінки «Дякуємо» (довільний елемент, напр. секція). Без нього `purchase` не стріляє. Ставиться **лише** на сторінку успішної оплати |
 
 **Контракт банер ↔ `analytics.js`.** `analytics.js` власної логіки банера не має (атрибутів
 `data-rae-cookie-banner*` більше немає) і лише читає згоду: `rae_cookie_consent` чинний, якщо
@@ -315,3 +317,25 @@ Webflow-елементи нижче — звичайні `div` без ролі, 
 Хуки `app.js` для аналітики нових класів не додають: `view_item` шукає `.product` + радіо
 `input[name="product-color"|"product-material"]` у `[data-item="product-wrapper"]` (або єдиний `.product`
 на сторінці); решта подій — з дій кошика, що вже описані вище.
+
+## Сторінка «Дякуємо» (`/thank-you`)
+
+Сторінка Webflow (pageId `6b2514a99296a54884dd1c54`), куди `wfp-return` веде після оплати:
+`?order=RAE_12345678&status=approved|pending` (без параметрів — статус невідомий). Логіка —
+`initThankYouPage` у `public/app.js` (чисті функції `parseReturnParams`, `stripReturnParams`,
+`parseStoredReturn`, `resolveReturnView` — в `RaeCartUtils`). Сторінка працює й без кошика в DOM.
+
+| Хук | Призначення |
+|---|---|
+| `[data-rae-thank-you]` | Маркер сторінки (секція `.thanks-section`). Читає і `analytics.js` (`purchase`), і `app.js` |
+| `[data-rae-return-state="approved\|pending\|unknown"]` | Три блоки тексту стану (`.thanks-state`). Скрипт лише перемикає клас `is-active` (у Webflow базово `display:none`, `.thanks-state.is-active` — `display:block`). `unknown` має `is-active` у розмітці — видно без JS |
+| `[data-rae-order-block]` | Блок номера (`.thanks-order`): `is-active` додається, лише коли є валідний номер |
+| `[data-rae-order-number]` | Елемент значення; `textContent` = `RAE_########`. Має `data-clarity-mask="true"` (номер не потрапляє у відеозаписи Clarity) — **не прибирати** |
+
+Поведінка: `approved` + валідний номер -> `localStorage.cart` видаляється (один раз на покупку);
+`pending`/`unknown`, перезавантаження й повторне відкриття того ж посилання **в тій самій вкладці** кошик не чіпають
+(у новій вкладці мітки немає — посилання очистить кошик знову, див. prod-checklist, розділ 6). Запис
+`sessionStorage.rae_last_return = {orderReference, status, cleared}` (лише поточна вкладка) повертає стан і
+номер після перезавантаження. Запис видаляється, коли покупець починає нову оплату: у `submitOrder`, після успішної відповіді checkout і перед переходом на WayForPay (`forgetLastReturn`); невдалий checkout запис не чіпає. Тож «Дякуємо» без параметрів після нової спроби — `unknown`. Прямий захід у новій вкладці -> `unknown`. Класи `thanks-*`, `is-active`
+(комбо до `thanks-state`/`thanks-order`) — Webflow-стилі сторінки; `.button.mod--thanks` — сіра кнопка «На
+головну». Харнес — `test/thank-you-preview.html`.

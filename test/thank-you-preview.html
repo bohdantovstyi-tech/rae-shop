@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- Харнес сторінки «Дякуємо» без Webflow: розмітка секції, стилі thanks-* (дзеркало Webflow-класів),
+     analytics.js + app.js. Керування: ?order=RAE_12345678&status=approved|pending, ?analytics=off. -->
+<html lang="uk">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Rae — Дякуємо (харнес)</title>
+  <style>
+    body { margin: 0; font-family: monospace; font-size: 0.875rem; line-height: 100%; font-weight: 500; text-transform: uppercase; }
+    .container { width: 100%; max-width: 1920px; margin: 0 auto; padding: 0 2rem; box-sizing: border-box; }
+    .doc-divider { height: 1px; margin: 4rem 0; border-bottom: 2px dotted black; }
+    .button { padding: 0.875rem 1rem; background: #000; color: #fff; font-size: 1.125rem; text-align: center; cursor: pointer; text-decoration: none; }
+    .button.mod--thanks { display: inline-block; background: #f2f2f2; color: #000; }
+    .thanks-section{overflow:clip;min-height:100vh;padding-top:8.5rem;padding-bottom:6.5rem}.thanks-title{margin:0;font-size:23vw;line-height:100%;font-weight:500;white-space:nowrap}.thanks-grid{display:grid;margin-top:4rem;grid-template-columns:1fr 1fr;grid-column-gap:4rem;grid-row-gap:3rem}.thanks-col{display:flex;flex-direction:column;grid-row-gap:1.5rem}.thanks-state{display:none;max-width:28rem;font-size:1.125rem;line-height:130%}.thanks-state.is-active{display:block}.thanks-order{display:none;flex-direction:column;grid-row-gap:.75rem}.thanks-order.is-active{display:flex}.thanks-label{font-size:1.125rem;line-height:100%}.thanks-order-number{font-size:2.25rem;line-height:100%;font-weight:500}.thanks-text{max-width:28rem;font-size:.875rem;line-height:130%}.thanks-link{color:inherit;text-decoration:underline}.thanks-bottom{display:flex;justify-content:space-between;align-items:center;grid-column-gap:2rem;grid-row-gap:2rem}
+    @media screen and (max-width:767px){.thanks-title{font-size:22vw}.thanks-section{padding-top:6rem}.thanks-grid{margin-top:2.5rem;grid-template-columns:1fr;grid-row-gap:2.5rem}.thanks-bottom{flex-direction:column;align-items:flex-start}.container{padding:0 1rem}}
+  </style>
+</head>
+<body>
+  <!-- Той самий HTML, що на сторінці Webflow thank-you -->
+  <section class="thanks-section" data-rae-thank-you=""><div class="container"><h1 class="thanks-title">Дякуємо</h1><div class="thanks-grid"><div class="thanks-col"><div class="thanks-state" data-rae-return-state="approved">Оплату отримано, замовлення прийнято.</div><div class="thanks-state" data-rae-return-state="pending">Оплата ще обробляється. Платити вдруге не потрібно.</div><div class="thanks-state is-active" data-rae-return-state="unknown">Якщо ви завершили оплату, ми вже отримали ваше замовлення. Якщо маєте сумніви, зателефонуйте нам, перш ніж платити ще раз.</div><div class="thanks-order" data-rae-order-block=""><div class="thanks-label">Номер замовлення</div><div class="thanks-order-number" data-rae-order-number="" data-clarity-mask="true"></div><div class="thanks-text">Збережіть його: він знадобиться, якщо ви звернетеся до нас.</div></div></div><div class="thanks-col"><div class="thanks-label">Що далі</div><div class="thanks-text">1. Ми зв'яжемося з вами, щоб підтвердити деталі замовлення.</div><div class="thanks-text">2. Виготовимо ваше замовлення. Стандартний термін — до 21 робочого дня.</div><div class="thanks-text">3. Передамо його обраному перевізнику.</div><a href="/payment-and-delivery" class="thanks-link">Оплата та доставка</a></div></div><div class="doc-divider"></div><div class="thanks-bottom"><div class="thanks-text">Маєте запитання? <a href="tel:+380690021875" class="thanks-link">+38 (069) 002 18 75</a></div><a href="/" class="button mod--thanks">На головну</a></div></div></section>
+
+  <script>
+    window.RAE_ANALYTICS_CONFIG = {
+      enabled: !/[?&]analytics=off\b/.test(location.search),
+      clarityProjectId: "abcd1234ef",
+    };
+    // Згода вже є, щоб analytics.js стартував синхронно
+    try { localStorage.setItem("rae_cookie_consent", String(Date.now() - 1000)); } catch (e) {}
+  </script>
+  <script src="../public/analytics.js"></script>
+  <!-- Заглушка Webflow-рушія: виконуємо колбек одразу -->
+  <script>window.Webflow = { push: (fn) => fn() };</script>
+  <script src="../public/app.js"></script>
+</body>
+</html>

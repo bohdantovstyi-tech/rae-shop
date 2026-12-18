@@ -187,7 +187,7 @@ describe("buildWfpPayload", () => {
   it("amount = сума з дробовими цінами, масиви дзеркалять кошик", () => {
     const payload = utils.buildWfpPayload(cart);
     expect(payload.amount).toBe("2601.00");
-    expect(payload.currency).toBe(utils.WFP_CURRENCY);
+    expect(payload.currency).toBe("UAH"); // = WFP_CURRENCY у validate-wfp.js, інакше checkout дасть 400
     expect(payload.productPrice).toEqual(["1250.50", "100.00"]);
     expect(payload.productCount).toEqual(["2", "1"]);
     expect(Number.isInteger(payload.orderDate)).toBe(true);
@@ -471,7 +471,7 @@ describe("cartTotal з недовіреними даними", () => {
 
 describe("getCartWithExpiry: items не масив", () => {
   it("обʼєкт замість масиву -> []", () => {
-    localStorage.setItem(utils.CART_STORAGE_KEY, JSON.stringify({ items: { a: 1 }, savedAt: Date.now() }));
+    localStorage.setItem(utils.CART_STORAGE_KEY, JSON.stringify({ items: { a: 1 }, savedAt: Date.now(), currency: utils.WFP_CURRENCY }));
     expect(utils.getCartWithExpiry()).toEqual([]);
     localStorage.clear();
   });
@@ -605,7 +605,8 @@ describe("normalizeCartItems", () => {
 
 describe("getCartWithExpiry: валідація savedAt й позицій", () => {
   afterEach(() => localStorage.clear());
-  const put = (items, savedAt) => localStorage.setItem(utils.CART_STORAGE_KEY, JSON.stringify({ items, savedAt }));
+  const put = (items, savedAt, currency = utils.WFP_CURRENCY) =>
+    localStorage.setItem(utils.CART_STORAGE_KEY, JSON.stringify({ items, savedAt, currency }));
   const good = { name: "A", price: 1, cnt: 1 };
 
   it("null-позиції відкидаються", () => {
@@ -617,6 +618,29 @@ describe("getCartWithExpiry: валідація savedAt й позицій", () =
     put([good], savedAt);
     expect(utils.getCartWithExpiry()).toEqual([]);
     expect(localStorage.getItem(utils.CART_STORAGE_KEY)).toBeNull();
+  });
+
+  it("запис без currency (старий кошик) -> [] і ключ видалено", () => {
+    localStorage.setItem(utils.CART_STORAGE_KEY, JSON.stringify({ items: [good], savedAt: Date.now() }));
+    expect(utils.getCartWithExpiry()).toEqual([]);
+    expect(localStorage.getItem(utils.CART_STORAGE_KEY)).toBeNull();
+  });
+
+  it("currency не збігається з валютою оплати (USD) -> [] і ключ видалено", () => {
+    put([good], Date.now(), "USD");
+    expect(utils.getCartWithExpiry()).toEqual([]);
+    expect(localStorage.getItem(utils.CART_STORAGE_KEY)).toBeNull();
+  });
+
+  it("currency збігається (UAH) -> кошик цілий", () => {
+    put([good], Date.now(), "UAH");
+    expect(utils.getCartWithExpiry()).toEqual([good]);
+    expect(localStorage.getItem(utils.CART_STORAGE_KEY)).not.toBeNull();
+  });
+
+  it("setCartWithExpiry пише поточну валюту", () => {
+    utils.setCartWithExpiry([good]);
+    expect(JSON.parse(localStorage.getItem(utils.CART_STORAGE_KEY)).currency).toBe(utils.WFP_CURRENCY);
   });
 
   it("JSON null -> []", () => {
@@ -685,5 +709,93 @@ describe("isKeyboardNavKey", () => {
 
   it("клас модальності — rae-kbd", () => {
     expect(utils.KEYBOARD_MODALITY_CLASS).toBe("rae-kbd");
+  });
+});
+
+describe("сторінка «Дякуємо»: параметри повернення", () => {
+  it("parseReturnParams: валідні order і status", () => {
+    expect(utils.parseReturnParams("?order=RAE_12345678&status=approved")).toEqual({
+      orderReference: "RAE_12345678",
+      status: "approved",
+    });
+    expect(utils.parseReturnParams("?status=%20Pending%20&order=RAE_00000001").status).toBe("pending");
+  });
+
+  it("parseReturnParams: невалідне або сміття -> порожні рядки", () => {
+    const empty = { orderReference: "", status: "" };
+    expect(utils.parseReturnParams("")).toEqual(empty);
+    expect(utils.parseReturnParams(undefined)).toEqual(empty);
+    expect(utils.parseReturnParams("?order=RAE_123&status=approved")).toEqual({ orderReference: "", status: "approved" });
+    expect(utils.parseReturnParams("?order=RAE_123456789&status=declined").orderReference).toBe("");
+    expect(utils.parseReturnParams("?order=RAE_12345678&status=declined").status).toBe("");
+    expect(utils.parseReturnParams("?order=<script>&status=x")).toEqual(empty);
+  });
+
+  it("stripReturnParams: прибирає лише order і status", () => {
+    expect(utils.stripReturnParams("?order=RAE_12345678&status=approved")).toBe("");
+    expect(utils.stripReturnParams("?a=1&order=RAE_12345678&b=%20x&status=approved")).toBe("?a=1&b=%20x");
+    expect(utils.stripReturnParams("?a=1")).toBe("?a=1");
+    expect(utils.stripReturnParams(undefined)).toBe("");
+  });
+
+  it("parseStoredReturn: валідний запис і сміття", () => {
+    expect(utils.parseStoredReturn(JSON.stringify({ orderReference: "RAE_12345678", status: "approved", cleared: true }))).toEqual({
+      orderReference: "RAE_12345678",
+      status: "approved",
+      cleared: true,
+    });
+    expect(utils.parseStoredReturn(JSON.stringify({ orderReference: "RAE_1", status: "approved" }))).toBeNull();
+    expect(utils.parseStoredReturn(JSON.stringify({ orderReference: "RAE_12345678", status: "unknown" }))).toBeNull();
+    expect(utils.parseStoredReturn("{oops")).toBeNull();
+    expect(utils.parseStoredReturn(null)).toBeNull();
+    expect(utils.parseStoredReturn("null")).toBeNull();
+  });
+
+  const approved = { orderReference: "RAE_12345678", status: "approved" };
+
+  it("resolveReturnView: approved з адреси -> очистити кошик й запам'ятати", () => {
+    const view = utils.resolveReturnView(approved, null);
+    expect(view.state).toBe("approved");
+    expect(view.orderReference).toBe("RAE_12345678");
+    expect(view.clearCart).toBe(true);
+    expect(view.record).toEqual({ orderReference: "RAE_12345678", status: "approved", cleared: true });
+  });
+
+  it("resolveReturnView: pending не чіпає кошик", () => {
+    const view = utils.resolveReturnView({ orderReference: "RAE_12345678", status: "pending" }, null);
+    expect(view.state).toBe("pending");
+    expect(view.clearCart).toBe(false);
+    expect(view.record.cleared).toBe(false);
+  });
+
+  it("resolveReturnView: перезавантаження (без параметрів) показує запис, кошик не чистить", () => {
+    const stored = { orderReference: "RAE_12345678", status: "approved", cleared: true };
+    const view = utils.resolveReturnView({ orderReference: "", status: "" }, stored);
+    expect(view).toMatchObject({ state: "approved", orderReference: "RAE_12345678", clearCart: false });
+  });
+
+  it("resolveReturnView: те саме посилання вдруге не чистить кошик повторно", () => {
+    const stored = { orderReference: "RAE_12345678", status: "approved", cleared: true };
+    const view = utils.resolveReturnView(approved, stored);
+    expect(view.clearCart).toBe(false);
+    expect(view.record.cleared).toBe(true);
+  });
+
+  it("resolveReturnView: інше замовлення чистить кошик знову", () => {
+    const stored = { orderReference: "RAE_00000001", status: "approved", cleared: true };
+    expect(utils.resolveReturnView(approved, stored).clearCart).toBe(true);
+  });
+
+  it("resolveReturnView: pending -> approved того ж замовлення чистить кошик", () => {
+    const stored = { orderReference: "RAE_12345678", status: "pending", cleared: false };
+    expect(utils.resolveReturnView(approved, stored).clearCart).toBe(true);
+  });
+
+  it("resolveReturnView: прямий захід, status без номера або сміття -> unknown без очищення", () => {
+    const unknown = { state: "unknown", orderReference: "", clearCart: false, record: null };
+    expect(utils.resolveReturnView({ orderReference: "", status: "" }, null)).toEqual(unknown);
+    expect(utils.resolveReturnView({ orderReference: "", status: "approved" }, null)).toEqual(unknown);
+    expect(utils.resolveReturnView(undefined, null)).toEqual(unknown);
+    expect(utils.resolveReturnView({ orderReference: "RAE_12", status: "approved" }, null).clearCart).toBe(false);
   });
 });

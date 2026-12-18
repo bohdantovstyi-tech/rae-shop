@@ -24,7 +24,7 @@
 | `recipientName` | `clientFirstName` + `clientLastName` з колбеку | `Іван Петренко` |
 | `phone` | `phone`, інакше `clientPhone` | `380671234567` |
 | `products` | товари з Blobs → рядок `назва ×к-сть — ціна` через `, ` | `Table, Oak, Black, 75x60 CM ×1 — 450.00` |
-| `total` | `amount` + `currency` з колбеку (перевірені підписом) | `450.00 USD` |
+| `total` | `amount` + `currency` з колбеку (перевірені підписом) | `450.00 UAH` |
 
 - `products` і `total` — готові рядки, шаблону не треба вміти робити цикли.
 - Назви вже містять конфігурацію (`composeProductName`), тож коми є і всередині позиції.

@@ -135,7 +135,7 @@ export async function handler(event) {
       // Обов'язкові з клієнта
       orderDate: String(wfp.orderDate), // UNIX seconds
       amount: String(wfp.amount),       // "N.NN"
-      currency: String(wfp.currency),   // лише "USD" — інше вже відсічено validateWfpPayload (400)
+      currency: String(wfp.currency),   // лише "UAH" — інше вже відсічено validateWfpPayload (400)
     };
 
     // ---- Підпис (HMAC_MD5). serviceUrl/returnUrl у нього НЕ входять.

@@ -14,7 +14,7 @@ https://wiki.wayforpay.com/ru/wiki/default/test. Ним зручно перев�
    |---|---|
    | `orderDate` | unix-секунди (`unixSeconds()`) |
    | `amount` | `toMoney(cartTotal(cart))`, рядок `"N.NN"` |
-   | `currency` | `WFP_CURRENCY = "USD"`: валюта магазину, підтверджена замовником; сервер приймає лише її |
+   | `currency` | `WFP_CURRENCY = "UAH"`: валюта магазину (рішення замовника); сервер приймає лише її. Конвертації немає — `data-price` у гривнях |
    | `productName[]` | `composeProductName(item)`: назва + конфігурація одним рядком |
    | `productPrice[]` / `productCount[]` | `toMoney(item.price)` / `String(item.cnt)` |
    | `language` | `"EN"` |
@@ -31,7 +31,7 @@ https://wiki.wayforpay.com/ru/wiki/default/test. Ним зручно перев�
       `WFP_MERCHANT_ACCOUNT` / `WFP_MERCHANT_DOMAIN` / `WFP_SECRET_KEY` / `WFP_SERVICE_URL` →
       `console.error` з назвами змінних і `500 { error: "Checkout failed" }`.
    3. Обов'язкові поля, масиви однакової довжини, `validateWfpPayload` (типи, позитивні значення,
-      `amount == Σ price × count` з допуском 0.01, валюта з `ALLOWED_CURRENCIES` = `["USD"]`,
+      `amount == Σ price × count` з допуском 0.01, валюта з `ALLOWED_CURRENCIES` = `["UAH"]`,
       `orderDate` — unix-секунди, `productName` непорожній і **без `;`**). Помилка → 400.
    4. **Генерує `orderReference`** (`RAE_` + 8 цифр) і одразу пише товари в Netlify Blobs
       (`saveOrderWithUniqueReference`, `onlyIfNew`, до 5 спроб). Сховище недоступне → номер
@@ -59,10 +59,13 @@ https://wiki.wayforpay.com/ru/wiki/default/test. Ним зручно перев�
 (`WFP_SERVICE_URL`, `WFP_RETURN_URL`), щоб клієнт не міг перенаправити колбек на свій сервер.
 
 **Валюта** — виняток із правила «мовчки ігнорувати»: `currency` шле клієнт, і сервер приймає
-лише `USD`, інша → **400** (`currency must be one of: USD`). Тиха заміна на `USD` небезпечна:
-`amount` і ціни пораховані у валюті запиту, тож підміна валюти змінила б суму оплати в рази
-(аудит: `currency: "UAH"` з тією ж сумою = оплата в ~40 разів менша). `app.js` завжди слав `USD`,
-тож кешовані версії під 400 не потрапляють.
+лише `UAH`, інша → **400** (`currency must be one of: UAH`). Тиха заміна на `UAH` небезпечна:
+`amount` і ціни пораховані у валюті запиту, тож підміна валюти змінила б суму оплати в рази.
+Старий `app.js` з кешу браузера шле `USD` і теж отримує 400 — навмисно: інакше доларова ціна
+оплатилася б як гривнева (у ~40 разів менше). Покупцеві досить оновити сторінку. **Старий кошик**
+відкидає сам `app.js`: запис у `localStorage` має поле `currency`, інше значення чи його відсутність →
+кошик порожній. Лишається ризик розсинхрону коду й цін у Webflow (див.
+[prod-checklist.md](prod-checklist.md), розділ 0).
 
 Решта опційних полів із клієнта проходить як є (список `passthrough` у `checkout.js`:
 `paymentSystems`, `deliveryList`, `client*`, `orderTimeout`, `orderLifetime`,
@@ -147,7 +150,7 @@ parseCallbackBody → resolveWfpSecret → validateCallbackFields → перев
 підпис `Approved` без секрету. Два відомі шляхи (аудит security) і як закриті:
 
 1. **ACK як оракул.** Раніше ACK підписувався для будь-якого тіла: `orderReference =
-   "x;RAE_00000001;1;USD;;;Approved;1100"` → підписаний рядок `…;Approved;1100;accept;T`, який
+   "x;RAE_00000001;1;UAH;;;Approved;1100"` → підписаний рядок `…;Approved;1100;accept;T`, який
    буквально збігається з рядком колбеку з `reasonCode = "1100;accept;T"`. Тепер ACK
    підписується **лише** для колбеку з валідним форматом полів і валідним підписом.
 2. **Fallback-форма checkout.** `merchantSignature` над `productName` клієнта (`["Approved"]`)
@@ -158,7 +161,7 @@ parseCallbackBody → resolveWfpSecret → validateCallbackFields → перев
 `utils/wfp-callback-fields.js` (`validateCallbackFields`) **до** HMAC перевіряє формат усіх
 полів підпису колбеку: `merchantAccount` = налаштований (`resolveMerchant()`), `orderReference`
 = `RAE_` + 8 цифр, `amount` — додатне число до 2 знаків (WFP шле JSON-число, `1547.36`),
-`currency = "USD"`, `transactionStatus` — зі списку статусів WFP (`InProcessing`/`inProcessing`,
+`currency = "UAH"`, `transactionStatus` — зі списку статусів WFP (`InProcessing`/`inProcessing`,
 `WaitingAuthComplete`, `Approved`, `Pending`, `Expired`, `Refunded`, `Voided`, `Declined`,
 `RefundInProcessing`), `reasonCode` — лише цифри; `authCode`/`cardPan` можуть бути порожні,
 але без `;` і не довші за 64. Невалідний формат = невалідний підпис. Формати звірено з
@@ -230,25 +233,29 @@ text/plain з JSON, form-urlencoded (звичайні пари, JSON як тіл
 (`application/x-www-form-urlencoded`). Статична сторінка Webflow POST не прийме й статусу не знає,
 тому `WFP_RETURN_URL` вказує на функцію-перехідник
 `https://rae-shop.netlify.app/.netlify/functions/wfp-return` (локально — URL тунелю), а та
-відповідає `303 See Other` на сторінку Webflow. `checkout.js` не змінювався: він і так бере
+відповідає `303 See Other` на «Дякуємо» у Webflow (після відмови — на головну). `checkout.js` не змінювався: він і так бере
 `returnUrl` лише з env.
 
 ```
 POST → parseCallbackBody → resolveWfpSecret → validateCallbackFields + HMAC (як у колбеку)
-  ├ підпис валідний + Approved                         → RAE_THANK_YOU_URL?order=RAE_…&status=approved
+  ├ підпис валідний + Approved                → 303 <корінь>/thank-you?order=RAE_…&status=approved
   ├ підпис валідний + InProcessing/inProcessing/Pending/WaitingAuthComplete
-  │                                                    → RAE_THANK_YOU_URL?order=RAE_…&status=pending
+  │                                           → 303 <корінь>/thank-you?order=RAE_…&status=pending
   ├ підпис валідний + Declined/Expired/Refunded/Voided/RefundInProcessing
-  │                                                    → RAE_PAYMENT_FAILED_URL?order=RAE_…
+  │                                           → 303 <корінь>/ (головна, без параметрів)
   └ підпис невалідний / немає / сміття / live без секрету
-                                                       → RAE_THANK_YOU_URL (без order і status)
-GET/інші методи (покупець оновив/відкрив URL)          → RAE_THANK_YOU_URL (без order і status)
+                                              → 303 <корінь>/thank-you (без order і status)
+GET/інші методи (покупець оновив/відкрив URL) → 303 <корінь>/thank-you (без order і status)
 ```
 
-**Fail-soft.** На «Оплата не пройшла» ведемо **лише** при валідному підписі і явному фінальному
+**Корінь** (`utils/site-origin.js`, `resolveSiteOrigin`): тестовий мерчант (`WFP_TEST_MODE=true`)
+або `netlify dev` / тунель (`NETLIFY_DEV=true`) → `https://rae-otsedesign.webflow.io`, інакше →
+`https://www.raebytovstyi.com`. Обидві адреси — константи в коді, окремих env для них немає.
+
+**Fail-soft.** Відмовою вважаємо повернення **лише** при валідному підписі і явному фінальному
 статусі невдачі. Невалідний чи відсутній підпис — це не доказ відмови: поля returnUrl у доці WFP
 не описані й на реальному POST не звірені, а live-секрет може бути хибним. Якби такі повернення
-вели на «не пройшла», кожен покупець, що реально заплатив, бачив би відмову й міг заплатити
+вели на головну, покупець, що реально заплатив, не бачив би підтвердження й міг заплатити
 вдруге. Тому вони отримують нейтральне «Дякуємо» без `status` (подія «покупка» не стріляє), а
 розбіжність видно в лозі `[wfp-return]` (`isSignatureValid: false`, `signaturePresent`,
 `invalidFields`). Підробка нічого не дає: без валідного підпису ні `order`, ні `status` у URL
@@ -265,11 +272,12 @@ GET/інші методи (покупець оновив/відкрив URL)    
   повинен слати подію «покупка». У кабінеті WFP є перемикач «Выключить отправку POST на
   returnUrl» — його не вмикати, інакше всі повернення стануть «невідомими».
 - **`order`** у query — лише `RAE_` + 8 цифр **і** лише з валідним підписом (тобто лише для
-  approved / pending / failed). Більше в URL
-  нічого (email, телефон, картка, сума — ні). Хост і шлях — тільки з env, з тіла нічого не
-  береться (немає open redirect).
-- **Env не задано або не `https:`** → `console.error` з назвою змінної і `200` з простою
-  HTML-сторінкою українською (текст за результатом, без посилання: адреси сайту ми не знаємо).
+  approved / pending). Більше в URL
+  нічого (email, телефон, картка, сума — ні). Хост і шлях — константи, з тіла й
+  заголовків запиту (`Host`) нічого не береться (немає open redirect).
+- **Відмова** — `303` на головну без параметрів і повідомлень (рішення користувача, 2026-12-18: на невдалу
+  оплату поки не реагуємо). Кошик лишається в `localStorage`, покупець може спробувати ще раз. Зовсім без
+  редіректу не можна: `returnUrl` у WFP один для всіх результатів.
 - **Стан замовлення не змінює і листів не шле** — це лише колбек `serviceUrl`. Перехідник нічого
   не підписує, тож «оракулом» підпису не є. У лог: `method`, `orderReference` і
   `transactionStatus` (обрізані до 64), `isSignatureValid`, `outcome`; при невалідному підписі

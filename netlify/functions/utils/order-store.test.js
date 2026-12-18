@@ -18,7 +18,7 @@ vi.mock("@netlify/blobs", () => ({
 const wfp = {
   orderReference: "RAE_12345678",
   amount: "1250.00",
-  currency: "USD",
+  currency: "UAH",
   productName: ["Столик Ola — Колір: Graphite, Матеріал: Oak, Висота: 45, Радіус: 30", "Столик Mono"],
   productCount: ["1", "2"],
   productPrice: ["450.00", "400.00"],
@@ -32,7 +32,7 @@ describe("buildOrderRecord", () => {
       productCount: ["1", "2"],
       productPrice: ["450.00", "400.00"],
       amount: "1250.00",
-      currency: "USD",
+      currency: "UAH",
       createdAt: 1000,
     });
   });

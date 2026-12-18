@@ -5,10 +5,9 @@
 
 ## Наступний крок
 
-Clarity ввімкнено в коді; запуск: push/PR → деплой → тег `analytics.js` у Head Webflow → publish.
-Для події `purchase` ще потрібні сторінки Webflow «Дякуємо» (`data-rae-thank-you`)
-і «Оплата не пройшла», env `WFP_RETURN_URL`/`RAE_THANK_YOU_URL`/`RAE_PAYMENT_FAILED_URL`,
-звірка полів returnUrl на sandbox-оплаті через тунель (prod-checklist, розділ 6). Далі — як раніше:
+Clarity **запущено на staging** 2026-12-18 (`rae-otsedesign.webflow.io`); звірити появу сесій у кабінеті Clarity.
+Запуск «Дякуємо» + гривні (див. «В роботі»): **одночасно** publish Webflow з гривневими цінами (міняє користувач)
+і merge/деплой коду, потім env `WFP_RETURN_URL` і тестові оплати. Live — не раніше ніж через 3 дні. Далі — як раніше:
 Вибрати задачу з [prod-checklist.md](prod-checklist.md): блокер проду **серверна
 перевірка цін** (backend); вада кошика `.remove-btn` з розділу «6. UX» (frontend → tester).
 Знахідки security (середньо/низько) від 2026-12-10 — чекають рішення користувача.
@@ -21,7 +20,14 @@ Clarity ввімкнено в коді; запуск: push/PR → деплой �
 
 ## В роботі
 
-_Немає._
+- **Сторінка «Дякуємо»** (гілка `thank-you-page`): Webflow `/thank-you` + логіка в `app.js` (стани approved/pending/невідомо,
+  номер замовлення, очищення кошика лише за approved). tester: PASS, security: PASS (2 низькі — prod-checklist, розділ 6).
+  Закомічено локально (`fc0977b`).
+- **Валюта UAH і адреса повернення за режимом** (та сама гілка): оплата лише в UAH, кошик із позначкою валюти;
+  live → `www.raebytovstyi.com`, sandbox/тунель → `rae-otsedesign.webflow.io` (`utils/site-origin.js`);
+  відмова → головна без повідомлень (рішення користувача). security: PASS; tester: FAIL → PASS (коло 2).
+- **Чекає користувача:** гривневі ціни й знак у картках у Webflow (не публікувати окремо від коду), потім «так» на push → PR → merge,
+  publish, env `WFP_RETURN_URL` у Netlify. Користувач просив поки лише локальні коміти (2026-12-18).
 
 ## Зроблено
 
@@ -30,12 +36,13 @@ _Немає._
   подія `rae:cookie-consent`; старий `rae_cookie_banner_closed` згодою не є. Власний банер з `analytics.js`
   прибрано. Вписано Clarity ID `ztgmn6spvb`, `enabled: true`; GA4 і Meta порожні. Скрипт банера (Footer) і
   політика (розділ 5 та пов'язані пункти) збережені у Webflow. tester: PASS (повна, коло 1).
-  **Чекає:** push/PR → деплой, тег `analytics.js` у Head Webflow, publish, перевірка в Clarity.
+  Запущено: PR #3 → `main` (`b707afc`), тег `analytics.js` першим у Head Webflow, publish лише на
+  `webflow.io`. Перевірено наживо (375/1440, 7 сторінок): до згоди 0 запитів і кук, після — `collect` 204.
 
 - **2026-12-18** — Webflow `/privacy-policy`: у rich text замість скопійованого тексту про повернення —
   політика конфіденційності (11 розділів: замовлення, форма «Консультація», Clarity із записами сесій і
   тепловими картами, cookie, відмова, права). Описує лише Clarity. Вигляд перевірено підстановкою фрагмента на
-  `/returns-and-exchanges` (375/1440). **Чекає:** publish, перевірка юристом, e-mail у футері.
+  `/returns-and-exchanges` (375/1440). Опубліковано. **Чекає:** перевірка юристом, e-mail у футері, публікація `SRM_B` у п. 4.2 (додано у Webflow 2026-12-18).
 
 - **2026-12-18** — *(замінено записом про згоду вище)* Кукі-банер: скрипт у Webflow Custom code (Footer) показує `#cookie-banner`, клік по
   `#cookie-btn` ховає його на 12 місяців (`rae_cookie_banner_closed`). Перевірено техлідом на сторінках
