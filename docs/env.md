@@ -35,13 +35,15 @@ Netlify **не читає** `.env` при деплої. У проді діють
 
 | Змінна | Хто читає | Локально | Прод |
 |---|---|---|---|
-| `WFP_TEST_MODE` | checkout, callback | `true` | `false` / не задано |
-| `WFP_MERCHANT_ACCOUNT` | checkout | порожньо (sandbox-дефолт) | акаунт з кабінету WFP |
+| `WFP_TEST_MODE` | checkout, callback, wfp-return | `true` | `false` / не задано |
+| `WFP_MERCHANT_ACCOUNT` | checkout, callback, wfp-return | порожньо (sandbox-дефолт) | акаунт з кабінету WFP |
 | `WFP_MERCHANT_DOMAIN` | checkout | порожньо (sandbox-дефолт `www.market.ua`) | домен з кабінету WFP **без протоколу** |
-| `WFP_SECRET_KEY` | checkout, callback | **порожньо** | live-секрет з кабінету WFP |
-| `WFP_TEST_SECRET_KEY` | checkout, callback, `replay-callback.js` | порожньо (sandbox-дефолт) | не потрібен |
+| `WFP_SECRET_KEY` | checkout, callback, wfp-return | **порожньо** | live-секрет з кабінету WFP |
+| `WFP_TEST_SECRET_KEY` | checkout, callback, wfp-return, `replay-callback.js` | порожньо (sandbox-дефолт) | не потрібен |
 | `WFP_SERVICE_URL` | checkout | `https://<slug>--rae-shop.netlify.live/.netlify/functions/wfp-callback` | `https://rae-shop.netlify.app/.netlify/functions/wfp-callback` |
-| `WFP_RETURN_URL` | checkout | опційно | сторінка «дякуємо» на Webflow (опційно) |
+| `WFP_RETURN_URL` | checkout | опційно: `https://<slug>--rae-shop.netlify.live/.netlify/functions/wfp-return` | `https://rae-shop.netlify.app/.netlify/functions/wfp-return` (перехідник, **не** сторінка Webflow: WFP повертає покупця POST-ом) |
+| `RAE_THANK_YOU_URL` | wfp-return | https-URL сторінки «Дякуємо» (можна staging `webflow.io`) | https-URL сторінки «Дякуємо» на прод-домені Webflow |
+| `RAE_PAYMENT_FAILED_URL` | wfp-return | https-URL сторінки «Оплата не пройшла» | https-URL сторінки «Оплата не пройшла» на прод-домені |
 | `BREVO_API_KEY` | brevo | ключ Brevo | ключ Brevo |
 | `BREVO_ORDER_CONFIRMATION_TEMPLATE_ID` | brevo | ID шаблону | ID шаблону |
 | `BREVO_SENDER_EMAIL` / `_NAME` | brevo | опційно | опційно (відправник має бути верифікований) |
@@ -173,7 +175,8 @@ curl -s -i -X OPTIONS $URL | grep -i '^HTTP\|access-control'
 
 1. Netlify → Environment variables, контекст **Production**: `WFP_MERCHANT_ACCOUNT`,
    `WFP_MERCHANT_DOMAIN`, `WFP_SECRET_KEY`, `WFP_SERVICE_URL`, `WFP_TEST_MODE` не `true`,
-   `BREVO_*`, `CORS_ALLOWED_ORIGIN` з усіма доменами, опційно `WFP_RETURN_URL`.
+   `BREVO_*`, `CORS_ALLOWED_ORIGIN` з усіма доменами, опційно `WFP_RETURN_URL` (разом з
+   `RAE_THANK_YOU_URL` і `RAE_PAYMENT_FAILED_URL`).
 2. Контекст **Deploy Previews**: `WFP_TEST_MODE=true`, щоб прев'ю не ходили в live.
 3. **Не** задавати в проді `DEBUG_WFP_CALLBACK`.
 4. Кабінет WFP реального мерчанта:

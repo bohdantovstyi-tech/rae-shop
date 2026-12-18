@@ -108,7 +108,8 @@
 - [ ] `WFP_TEST_MODE` **не** `true` (`false` або не задано)
 - [ ] `CORS_ALLOWED_ORIGIN` — усі домени Webflow-сайту через кому (staging `webflow.io` + прод
       з `www` і без); фінальний домен Rae ще не підтверджено
-- [ ] `WFP_RETURN_URL` — сторінка «дякуємо», якщо її роблять (розділ 6)
+- [ ] `WFP_RETURN_URL` = `https://rae-shop.netlify.app/.netlify/functions/wfp-return` (розділ 6)
+- [ ] `RAE_THANK_YOU_URL`, `RAE_PAYMENT_FAILED_URL` — https-URL сторінок Webflow на прод-домені
 - [ ] `BREVO_API_KEY`, `BREVO_ORDER_CONFIRMATION_TEMPLATE_ID`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME`
 - [ ] `DEBUG_WFP_CALLBACK` **не** задано
 - [ ] `WFP_TEST_SECRET_KEY` у Production не потрібен
@@ -175,10 +176,17 @@
 
 ## 6. UX
 
-- [ ] `returnUrl` — сторінка «дякуємо» після оплати. Без неї покупець лишається на сторінці WFP.
-      `WFP_RETURN_URL` уже підтримується. Перевірити за документацією WFP, яким методом приходить
-      покупець: якщо POST, статична сторінка Webflow його не прийме, знадобиться функція-проксі
-      з редіректом
+- [ ] `returnUrl` — сторінка «дякуємо» після оплати. Перехідник `wfp-return` зроблено
+      (2026-12-15, [wayforpay.md](wayforpay.md#повернення-покупця-returnurl--wfp-return)). Лишилось:
+      - [ ] створити у Webflow сторінки «Дякуємо» і «Оплата не пройшла», задати env (розділ 2)
+      - [ ] **звірити на реальному POST від WFP** (sandbox через тунель), що на returnUrl приходять ті
+            самі поля й підпис, що й у колбеку: офіційна дока поля returnUrl не перелічує. Якщо підпис не
+            сходиться (або хибний live-секрет) — перехідник fail-soft: усі покупці бачать нейтральне
+            «Дякуємо» без `order`/`status`, а не «не пройшла», але подія purchase в аналітиці **не
+            стріляє** і pending/відмова не розрізняються. Ознака — у лозі `[wfp-return]`
+            `isSignatureValid: false` з `invalidFields`
+      - [ ] у кабінеті WFP (розділ «Уведомления») **не** вмикати «Выключить отправку POST на returnUrl»:
+            без POST перехідник не знає статусу й веде на «Дякуємо» без параметрів
 - [ ] Очищення кошика після успішної оплати (на сторінці «дякуємо»). Зараз кошик лишається в
       localStorage до TTL (3 дні)
 - [x] «Назад» зі сторінки WFP розблоковує кнопку оформлення (`pageshow`, bfcache)

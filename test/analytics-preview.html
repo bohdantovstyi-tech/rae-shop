@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8" />
+  <title>Rae analytics — сторінка «Дякуємо» (харнес)</title>
+  <link rel="stylesheet" href="../public/app.css" />
+  <style>
+    body { font-family: sans-serif; padding: 24px; max-width: 760px; margin: 0 auto; }
+    /* Webflow: банер прихований за замовчуванням, показує його скрипт банера (display:block) */
+    #cookie-banner { display: none; position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 24px; background: #111; color: #fff; }
+  </style>
+</head>
+<body>
+  <h1>Дякуємо за замовлення</h1>
+  <p>Харнес сторінки «Дякуємо». Аналітика стартує лише після кліку «Погодитись» у банері (або за чинної <code>rae_cookie_consent</code>). Маркер сторінки — <code>data-rae-thank-you</code> нижче.</p>
+
+  <!-- Маркер сторінки «Дякуємо»: без нього purchase не стріляє. ?no_marker=1 прибирає його для негативного тесту. -->
+  <div id="thank-you-marker" data-rae-thank-you></div>
+
+  <p>
+    Очікувана покупка:
+    <button id="seed-pending">Зберегти RAE_12345678 (2 × Aria 1200 + Nova 800.5)</button>
+  </p>
+  <p>
+    Далі відкрий
+    <a href="?order=RAE_12345678&status=approved&rae_analytics_debug=1">approved</a>,
+    <a href="?order=RAE_12345678&status=pending&rae_analytics_debug=1">pending</a>,
+    <a href="?order=RAE_99999999&status=approved&rae_analytics_debug=1">чужий order</a>.
+  </p>
+  <pre id="state"></pre>
+
+  <!-- Кукі-банер як у Webflow: #cookie-banner (display:none у Designer), #cookie-btn — div -->
+  <div id="cookie-banner">
+    Сайт використовує cookies для аналітики.
+    <div id="cookie-btn" style="display:inline-block;margin-left:12px;border:1px solid #fff;padding:2px 10px;cursor:pointer">Погодитись</div>
+  </div>
+
+  <script>
+    window.RAE_ANALYTICS_CONFIG = {
+      enabled: !/[?&]analytics=off\b/.test(location.search),
+      clarityProjectId: "abcd1234ef",
+      ga4MeasurementId: "G-TEST123456",
+      metaPixelId: "1234567890123456",
+    };
+    if (/[?&]no_marker=1\b/.test(location.search)) document.getElementById("thank-you-marker").removeAttribute("data-rae-thank-you");
+  </script>
+  <script src="../public/analytics.js"></script>
+  <!-- КОПІЯ скрипта банера з Webflow Custom code (Footer): Cookie banner: видно, доки людина не погодиться; згода памʼятається 12 місяців і вмикає аналітику (analytics.js) -->
+  <script>
+    (() => {
+      // Ключ, термін і назва події — контракт з analytics.js (docs/analytics.md, «Згода»)
+      const CONSENT_KEY = 'rae_cookie_consent';
+      const CONSENT_TTL_MS = 365 * 24 * 60 * 60 * 1000;
+      const CONSENT_EVENT = 'rae:cookie-consent';
+
+      const banner = document.getElementById('cookie-banner');
+      const button = document.getElementById('cookie-btn');
+      if (!banner || !button) return;
+
+      function hasConsent() {
+        try {
+          const givenAt = Number(localStorage.getItem(CONSENT_KEY));
+          const age = Date.now() - givenAt;
+          return givenAt > 0 && age >= 0 && age < CONSENT_TTL_MS;
+        } catch (err) {
+          return false;
+        }
+      }
+
+      function giveConsent() {
+        banner.style.display = 'none';
+        try {
+          localStorage.setItem(CONSENT_KEY, String(Date.now()));
+        } catch (err) {}
+        // analytics.js слухає цю подію й лише тоді вантажить Clarity
+        window.dispatchEvent(new Event(CONSENT_EVENT));
+      }
+
+      if (hasConsent()) return;
+
+      // #cookie-btn — це div: робимо його доступним з клавіатури
+      button.setAttribute('role', 'button');
+      button.setAttribute('tabindex', '0');
+      button.addEventListener('click', giveConsent);
+      button.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        giveConsent();
+      });
+
+      banner.style.display = 'block';
+    })();
+  </script>
+  <script>
+    document.getElementById("seed-pending").addEventListener("click", function () {
+      var items = [
+        { rawName: "Aria", name: "Aria", price: 1200, cnt: 2, color: "Black", material: "Дуб", height: "45", radius: "60" },
+        { rawName: "Nova", name: "Nova", price: 800.5, cnt: 1 },
+      ];
+      var ok = window.RaeAnalytics.rememberPendingPurchase("RAE_12345678", items, "USD");
+      document.getElementById("state").textContent = "pending збережено: " + ok;
+    });
+  </script>
+</body>
+</html>
