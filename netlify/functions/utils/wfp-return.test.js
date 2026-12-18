@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { WFP_SANDBOX } from "./wfp-config.js";
 import { buildCallbackBaseString, hmacMd5Hex } from "./wfp-signature.js";
 import {
-  buildPaymentFailedHtml,
+  buildReturnUrl,
   buildThankYouUrl,
   PENDING_TRANSACTION_STATUSES,
   resolveReturnOutcome,
@@ -147,13 +147,20 @@ describe("buildThankYouUrl", () => {
   });
 });
 
-describe("buildPaymentFailedHtml", () => {
-  it("текст відмови, noindex і посилання на корінь за режимом", () => {
-    const live = buildPaymentFailedHtml(LIVE_ENV);
-    expect(live).toContain("Оплата не пройшла");
-    expect(live).toContain('content="noindex"');
-    expect(live).toContain('<a href="https://www.raebytovstyi.com/">Повернутися на сайт</a>');
-    expect(buildPaymentFailedHtml({ WFP_TEST_MODE: "true" })).toContain('href="https://rae-otsedesign.webflow.io/"');
-    expect(buildPaymentFailedHtml({ NETLIFY_DEV: "true" })).toContain('href="https://rae-otsedesign.webflow.io/"');
+describe("buildReturnUrl", () => {
+  const build = (args) =>
+    buildReturnUrl({ env: LIVE_ENV, isSignatureValid: true, orderReference: "RAE_12345678", ...args });
+
+  it("failed → головна без параметрів, корінь за режимом", () => {
+    const outcome = RETURN_OUTCOME.FAILED;
+    expect(build({ outcome })).toBe("https://www.raebytovstyi.com/");
+    expect(build({ outcome, env: { WFP_TEST_MODE: "true" } })).toBe("https://rae-otsedesign.webflow.io/");
+    expect(build({ outcome, env: { NETLIFY_DEV: "true" } })).toBe("https://rae-otsedesign.webflow.io/");
+  });
+
+  it("решта результатів → «Дякуємо»", () => {
+    expect(build({ outcome: RETURN_OUTCOME.APPROVED })).toBe(`${THANK_YOU}?order=RAE_12345678&status=approved`);
+    expect(build({ outcome: RETURN_OUTCOME.PENDING })).toBe(`${THANK_YOU}?order=RAE_12345678&status=pending`);
+    expect(build({ outcome: RETURN_OUTCOME.UNKNOWN, isSignatureValid: false })).toBe(THANK_YOU);
   });
 });

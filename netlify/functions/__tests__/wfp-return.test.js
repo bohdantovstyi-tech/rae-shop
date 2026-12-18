@@ -76,19 +76,16 @@ describe("wfp-return handler", () => {
     expect(response.headers.Location).toBe(`${THANK_YOU}?order=RAE_12345678&status=pending`);
   });
 
-  it("підписаний Declined → 200 і сторінка відмови з посиланням на сайт, без console.error", async () => {
+  it("підписаний Declined → 303 на головну без параметрів і без тексту", async () => {
     const data = sign(returnData({ transactionStatus: "Declined", authCode: "", reasonCode: "1101" }));
     const response = await handler(formEvent(data));
-    expect(response.statusCode).toBe(200);
-    expect(response.headers.Location).toBeUndefined();
+    expect(response.statusCode).toBe(303);
     expect(response.headers).toMatchObject({
-      "Content-Type": "text/html; charset=utf-8",
+      Location: `${STAGING}/`,
       "Cache-Control": "no-store",
       "Referrer-Policy": "no-referrer",
     });
-    expect(response.body).toContain("Оплата не пройшла");
-    expect(response.body).toContain(`href="${STAGING}/"`);
-    for (const leaked of ["RAE_12345678", "buyer", "8217"]) expect(response.body).not.toContain(leaked);
+    expect(response.body).toBe("");
     expect(console.error).not.toHaveBeenCalled();
   });
 
@@ -203,10 +200,10 @@ describe.each([
     expect(pending.headers.Location).toBe(`${origin}/thank-you?order=RAE_12345678&status=pending`);
   });
 
-  it("Declined → сторінка відмови з посиланням на корінь", async () => {
+  it("Declined → головна", async () => {
     const response = await handler(formEvent(sign(returnData({ transactionStatus: "Declined" }))));
-    expect(response.statusCode).toBe(200);
-    expect(response.body).toContain(`href="${origin}/"`);
+    expect(response.statusCode).toBe(303);
+    expect(response.headers.Location).toBe(`${origin}/`);
   });
 
   it("невалідний підпис і GET → «Дякуємо» без параметрів", async () => {
@@ -225,7 +222,6 @@ describe.each([
     const approved = await handler(spoof(formEvent(sign(returnData()))));
     expect(approved.headers.Location).toBe(`${origin}/thank-you?order=RAE_12345678&status=approved`);
     const declined = await handler(spoof(formEvent(sign(returnData({ transactionStatus: "Declined" })))));
-    expect(declined.body).toContain(`href="${origin}/"`);
-    expect(declined.body).not.toContain("evil.example");
+    expect(declined.headers.Location).toBe(`${origin}/`);
   });
 });

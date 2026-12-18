@@ -1,6 +1,6 @@
 // netlify/functions/utils/wfp-return.js
 // Чиста логіка «перехідника» returnUrl (netlify/functions/wfp-return.js): перевірка підпису
-// даних, з якими WFP повертає покупця, вибір результату, URL «Дякуємо» і сторінка відмови.
+// даних, з якими WFP повертає покупця, вибір результату й URL для 303-редіректу.
 //
 // Поля й підпис на returnUrl вважаємо такими самими, як у serviceUrl-колбеку
 // (merchantAccount;orderReference;amount;currency;authCode;cardPan;transactionStatus;reasonCode):
@@ -61,10 +61,10 @@ export function verifyReturnSignature(rawData = {}, { secret, merchantAccount } 
   };
 }
 
-// Результат повернення. Fail-soft: «Оплата не пройшла» — ЛИШЕ з валідним підписом і явним
+// Результат повернення. Fail-soft: failed — ЛИШЕ з валідним підписом і явним
 // фінальним статусом невдачі. GET (оновлення/відкрите посилання) і POST без валідного підпису
 // (сміття, live без секрету або формат полів WFP, якого ми не передбачили) — UNKNOWN: інакше
-// при розбіжності формату кожен покупець, що реально заплатив, побачив би «не пройшла» і міг
+// при розбіжності формату кожен покупець, що реально заплатив, не побачив би «Дякуємо» і міг
 // би заплатити вдруге. Розбіжність видно в лозі [wfp-return] (isSignatureValid, invalidFields)
 export function resolveReturnOutcome({ httpMethod, isSignatureValid, transactionStatus }) {
   if (httpMethod !== "POST" || !isSignatureValid) return RETURN_OUTCOME.UNKNOWN;
@@ -90,18 +90,9 @@ export function buildThankYouUrl({ outcome, orderReference, isSignatureValid, en
   return url.toString();
 }
 
-// Сторінка «Оплата не пройшла»: окремої сторінки у Webflow немає, тож віддає її сама функція.
-// Лише статичний текст і посилання на корінь сайту (константа) — без даних запиту, тож
-// екранувати нічого. Кошик лишається в localStorage сайту: покупець може спробувати ще раз
-export function buildPaymentFailedHtml(env = process.env) {
-  return [
-    "<!DOCTYPE html>",
-    '<html lang="uk">',
-    '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
-    '<meta name="robots" content="noindex"><title>Оплата не пройшла</title></head>',
-    '<body style="font-family:sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;text-align:center">',
-    "<p>Оплата не пройшла. Поверніться на сайт і спробуйте ще раз.</p>",
-    `<p><a href="${resolveSiteOrigin(env)}/">Повернутися на сайт</a></p>`,
-    "</body></html>",
-  ].join("");
+// Куди вести браузер. Відмова з валідним підписом → головна без параметрів: покупцеві нічого не
+// повідомляємо (рішення користувача, 2026-12-18), але й «Дякуємо» не показуємо. Кошик лишається
+export function buildReturnUrl({ outcome, orderReference, isSignatureValid, env = process.env }) {
+  if (outcome === RETURN_OUTCOME.FAILED) return `${resolveSiteOrigin(env)}/`;
+  return buildThankYouUrl({ outcome, orderReference, isSignatureValid, env });
 }

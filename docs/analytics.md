@@ -164,8 +164,8 @@ const ANALYTICS_CONFIG = {
    `{orderReference, value, currency, items, savedAt}` з TTL 1 доба. Пишеться **лише коли
    аналітику ввімкнено** — при `enabled:false` у localStorage не з'являється нічого нового.
 2. Бекенд (`wfp-return`) перенаправляє покупця на сторінку Webflow «Дякуємо»:
-   `?order=RAE_12345678&status=approved` (або `status=pending`); при відмові `wfp-return` сам показує
-   сторінку «Оплата не пройшла» (на домені Netlify, без аналітики й без редіректу).
+   `?order=RAE_12345678&status=approved` (або `status=pending`); при відмові — на
+   головну без параметрів і без повідомлень.
 3. На сторінці з маркером `[data-rae-thank-you]` `analytics.js` стріляє `purchase`, лише якщо
    одночасно: маркер є, `status=approved`, `order` ∈ `^RAE_\d{8}$`, збігається з `orderReference`
    непротермінованої очікуваної покупки й ще не відправлявся (чисте рішення — `decidePurchase`).

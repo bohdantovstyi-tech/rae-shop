@@ -25,7 +25,7 @@ Clarity **запущено на staging** 2026-12-18 (`rae-otsedesign.webflow.io
   Закомічено локально (`fc0977b`).
 - **Валюта UAH і адреса повернення за режимом** (та сама гілка): оплата лише в UAH, кошик із позначкою валюти;
   live → `www.raebytovstyi.com`, sandbox/тунель → `rae-otsedesign.webflow.io` (`utils/site-origin.js`);
-  відмова → сторінка «Оплата не пройшла» від `wfp-return`. security: PASS; tester: FAIL → PASS (коло 2).
+  відмова → головна без повідомлень (рішення користувача). security: PASS; tester: FAIL → PASS (коло 2).
 - **Чекає користувача:** гривневі ціни й знак у картках у Webflow (не публікувати окремо від коду), потім «так» на push → PR → merge,
   publish, env `WFP_RETURN_URL` у Netlify. Користувач просив поки лише локальні коміти (2026-12-18).
 
