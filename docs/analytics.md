@@ -157,6 +157,13 @@ const ANALYTICS_CONFIG = {
    - GA4: analytics.google.com -> Admin -> Data streams -> веб-потік -> **Measurement ID** (`G-…`).
    - Meta: Events Manager -> Data sources -> Pixel -> **Pixel ID** (цифри).
 2. **Вписати** їх у `ANALYTICS_CONFIG` у `public/analytics.js`, змінити `enabled: false` -> `true`.
+   **Можна поетапно** (рішення 2026-12-18: спершу лише Clarity). Сервіс із порожнім ID не вантажиться
+   взагалі (жодного запиту чи куки), а події кошика й покупки йдуть лише в завантажені сервіси:
+   - **Етап 1 — лише Clarity:** `enabled: true`, `clarityProjectId: "<ID>"`, `ga4MeasurementId` і
+     `metaPixelId` лишити `""`.
+   - **Пізніше — GA4 і/або Meta:** вписати `ga4MeasurementId` і/або `metaPixelId`, задеплоїти. Код подій,
+     покупки й перевірки ID для них уже готовий; у Webflow нічого не змінюється (тег той самий).
+     Перевірити — розділ «Перевірка після запуску».
 3. **Деплой:** `analytics.js` деплоїться разом з `app.js` (`public/` на Netlify `rae-shop`, push у `main`
    через PR; збірки немає). Перевірити, що `https://rae-shop.netlify.app/analytics.js` віддається.
 4. **Webflow (потрібне підтвердження користувача, це прод):** Site settings -> Custom code -> **Head code**:

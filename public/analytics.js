@@ -15,6 +15,9 @@
 // ==============================
 // КОНФІГ — єдине місце, яке правиться для запуску
 // ==============================
+// Запуск поетапно: сервіс з порожнім ID не вантажиться, події йдуть лише в завантажені сервіси.
+// Етап 1 — лише Clarity: enabled: true + clarityProjectId. Пізніше — просто вписати ga4MeasurementId
+// і/або metaPixelId (усе інше для них уже готове). Деталі — docs/analytics.md, «Чекліст активації».
 const ANALYTICS_CONFIG = {
   enabled: false,        // головний вимикач: false -> жодного мережевого запиту й жодної куки
   clarityProjectId: "",  // Microsoft Clarity: Settings -> Overview -> Project ID. Порожньо -> не вантажиться
