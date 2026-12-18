@@ -506,6 +506,15 @@ if (!config.enabled) {
 // моменту номера в адресі бути не має. Значення лишаються в замиканні; інші query-параметри
 // й hash не чіпаємо. Лише при enabled:true.
 const returnSearch = window.location.search;
+// Перевірені значення для app.js (він стартує пізніше, коли адреса вже очищена): сторінка «Дякуємо»
+// показує по них стан і номер та очищає кошик. Лише валідний формат, інакше порожні рядки.
+(function exposeReturnParams() {
+  const parsed = parseReturnParams(returnSearch);
+  window.RaeReturnParams = Object.freeze({
+    orderReference: parsed.order,
+    status: parsed.status === "approved" || parsed.status === "pending" ? parsed.status : "",
+  });
+})();
 (function stripReturnParamsFromUrl() {
   try {
     const cleanSearch = stripReturnParams(returnSearch);

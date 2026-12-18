@@ -22,6 +22,11 @@ const WFP_PAYMENT_SYSTEMS = "card;googlePay;applePay";
 const WFP_DELIVERY_LIST = "nova;nova_pl;other";
 
 const CART_STORAGE_KEY = "cart";
+// Сторінка «Дякуємо»: останнє повернення з оплати зберігаємо в sessionStorage (лише ця вкладка),
+// щоб після перезавантаження номер і стан лишились видимими, а кошик не очищався вдруге.
+const RETURN_STORAGE_KEY = "rae_last_return";
+const RETURN_ORDER_PATTERN = /^RAE_\d{8}$/;
+const RETURN_STATUSES = Object.freeze(["approved", "pending"]);
 const CART_TTL_MS = 3 * 24 * 60 * 60 * 1000; // 3 дні
 
 // Таймаут однієї спроби checkout-запиту. З 2 повторами й паузами 0.8 + 1.6 с покупець
@@ -312,6 +317,86 @@ function buildWfpPayload(cart) {
   };
 }
 
+// ---- Сторінка «Дякуємо» (повернення з оплати: ?order=RAE_12345678&status=approved|pending) ----
+
+// Перевірені параметри повернення з рядка запиту: невалідне -> порожній рядок.
+function parseReturnParams(search) {
+  let params;
+  try {
+    params = new URLSearchParams(typeof search === "string" ? search : "");
+  } catch {
+    params = new URLSearchParams("");
+  }
+  const order = (params.get("order") || "").trim();
+  const status = (params.get("status") || "").trim().toLowerCase();
+  return {
+    orderReference: RETURN_ORDER_PATTERN.test(order) ? order : "",
+    status: RETURN_STATUSES.includes(status) ? status : "",
+  };
+}
+
+// Адреса без order/status: інші параметри й їх кодування лишаються як є.
+function stripReturnParams(search) {
+  if (typeof search !== "string") return "";
+  const decodeKey = (raw) => {
+    try {
+      return decodeURIComponent(raw.replace(/\+/g, " "));
+    } catch {
+      return raw;
+    }
+  };
+  const kept = search
+    .replace(/^\?/, "")
+    .split("&")
+    .filter((pair) => {
+      if (!pair) return false;
+      const key = decodeKey(pair.split("=")[0]);
+      return key !== "order" && key !== "status";
+    });
+  return kept.length ? `?${kept.join("&")}` : "";
+}
+
+// Запис із sessionStorage -> {orderReference, status, cleared} або null (сміття, невалідні значення).
+function parseStoredReturn(raw) {
+  if (typeof raw !== "string" || !raw) return null;
+  try {
+    const data = JSON.parse(raw);
+    if (!data || typeof data !== "object") return null;
+    const orderReference = typeof data.orderReference === "string" ? data.orderReference : "";
+    const status = typeof data.status === "string" ? data.status : "";
+    if (!RETURN_ORDER_PATTERN.test(orderReference) || !RETURN_STATUSES.includes(status)) return null;
+    return { orderReference, status, cleared: data.cleared === true };
+  } catch {
+    return null;
+  }
+}
+
+// Що показати на сторінці «Дякуємо».
+// params — {orderReference, status} з адреси (вже перевірені), stored — запис із sessionStorage.
+// Повертає {state: approved|pending|unknown, orderReference, clearCart, record}:
+// - валідна пара з адреси -> стан зі status; кошик чистимо лише для approved і лише якщо цей
+//   номер ще не позначений як «кошик очищено» (повторне відкриття того ж посилання);
+// - немає параметрів, але є запис -> показуємо його, кошик НЕ чіпаємо (перезавантаження);
+// - нічого немає (прямий захід) або status без валідного номера -> unknown, кошик не чіпаємо.
+function resolveReturnView(params, stored) {
+  const orderReference = params && typeof params.orderReference === "string" ? params.orderReference : "";
+  const status = params && typeof params.status === "string" ? params.status : "";
+  if (RETURN_ORDER_PATTERN.test(orderReference) && RETURN_STATUSES.includes(status)) {
+    const alreadyCleared = Boolean(stored && stored.orderReference === orderReference && stored.cleared);
+    const clearCart = status === "approved" && !alreadyCleared;
+    return {
+      state: status,
+      orderReference,
+      clearCart,
+      record: { orderReference, status, cleared: status === "approved" && (clearCart || alreadyCleared) },
+    };
+  }
+  if (stored) {
+    return { state: stored.status, orderReference: stored.orderReference, clearCart: false, record: stored };
+  }
+  return { state: "unknown", orderReference: "", clearCart: false, record: null };
+}
+
 // Кошик у localStorage (TTL 3 дні)
 function setCartWithExpiry(cart) {
   const data = { items: cart, savedAt: Date.now() };
@@ -464,6 +549,11 @@ window.RaeCartUtils = Object.freeze({
   KEYBOARD_NAV_KEYS,
   KEYBOARD_MODALITY_CLASS,
   isKeyboardNavKey,
+  RETURN_STORAGE_KEY,
+  parseReturnParams,
+  stripReturnParams,
+  parseStoredReturn,
+  resolveReturnView,
 });
 
 // ==============================
@@ -1282,6 +1372,16 @@ window.Webflow.push(() => {
     }
   }
 
+  // Нова спроба оплати робить запис про попереднє повернення недійсним: інакше «Дякуємо» без
+  // параметрів показало б старий номер і «оплату отримано» для нового замовлення.
+  function forgetLastReturn() {
+    try {
+      window.sessionStorage.removeItem(RETURN_STORAGE_KEY);
+    } catch {
+      /* sessionStorage недоступний — оплату не блокуємо */
+    }
+  }
+
   async function submitOrder(btn) {
     const cart = getCartWithExpiry();
     if (cart.length === 0) {
@@ -1311,6 +1411,7 @@ window.Webflow.push(() => {
         console.log("payUrl:", data.payUrl);
         rememberPendingPurchase(data.orderReference, cart);
         if (ENABLE_AUTO_REDIRECT) {
+          forgetLastReturn();
           window.location.href = data.payUrl; // редірект на платіжну сторінку
         }
         return;
@@ -1320,6 +1421,7 @@ window.Webflow.push(() => {
         console.log("Fallback to form POST:", data.wfp);
         rememberPendingPurchase(data.wfp.fields.orderReference, cart);
         if (ENABLE_AUTO_REDIRECT) {
+          forgetLastReturn();
           postViaForm(data.wfp.actionUrl, data.wfp.fields);
         }
         return;
@@ -1360,6 +1462,62 @@ window.Webflow.push(() => {
     updateGlobalCartQuantity();
   });
 
+  // ==============================
+  // Сторінка «Дякуємо»: стан оплати, номер замовлення, очищення кошика після approved
+  // ==============================
+  function initThankYouPage() {
+    const root = document.querySelector("[data-rae-thank-you]");
+    if (!root) return;
+
+    // analytics.js (Head) прибирає order/status з адреси раніше за цей скрипт і віддає
+    // перевірені значення в window.RaeReturnParams. Немає його (analytics вимкнено/не
+    // завантажився) — розбираємо адресу самі й прибираємо параметри.
+    let params = window.RaeReturnParams;
+    if (!params || typeof params !== "object") {
+      params = parseReturnParams(window.location.search);
+      try {
+        const cleanSearch = stripReturnParams(window.location.search);
+        if (cleanSearch !== window.location.search && window.history?.replaceState) {
+          window.history.replaceState(window.history.state, "", window.location.pathname + cleanSearch + window.location.hash);
+        }
+      } catch (err) {
+        console.warn("Не вдалося прибрати параметри повернення з адреси", err);
+      }
+    }
+
+    let stored = null;
+    try {
+      stored = parseStoredReturn(window.sessionStorage.getItem(RETURN_STORAGE_KEY));
+    } catch {
+      stored = null; // sessionStorage недоступний — працюємо без нього
+    }
+
+    const view = resolveReturnView(params, stored);
+
+    root.querySelectorAll("[data-rae-return-state]").forEach((el) => {
+      el.classList.toggle("is-active", el.getAttribute("data-rae-return-state") === view.state);
+    });
+    const orderBlock = root.querySelector("[data-rae-order-block]");
+    const orderNumberEl = root.querySelector("[data-rae-order-number]");
+    if (orderNumberEl) orderNumberEl.textContent = view.orderReference;
+    orderBlock?.classList.toggle("is-active", Boolean(view.orderReference));
+
+    // Кошик чистимо один раз на покупку; мітку пишемо ДО очищення, щоб збій не дав повтору.
+    try {
+      if (view.record) window.sessionStorage.setItem(RETURN_STORAGE_KEY, JSON.stringify(view.record));
+    } catch {
+      /* ігноруємо */
+    }
+    if (view.clearCart) {
+      try {
+        localStorage.removeItem(CART_STORAGE_KEY);
+      } catch (err) {
+        console.warn("Не вдалося очистити кошик", err);
+      }
+    }
+  }
+
+  initThankYouPage();
   renderCart();
   updateGlobalCartQuantity();
 });

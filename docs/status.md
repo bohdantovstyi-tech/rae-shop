@@ -5,7 +5,7 @@
 
 ## Наступний крок
 
-Clarity ввімкнено в коді; запуск: push/PR → деплой → тег `analytics.js` у Head Webflow → publish.
+Clarity **запущено на staging** 2026-12-18 (`rae-otsedesign.webflow.io`); звірити появу сесій у кабінеті Clarity.
 Для події `purchase` ще потрібні сторінки Webflow «Дякуємо» (`data-rae-thank-you`)
 і «Оплата не пройшла», env `WFP_RETURN_URL`/`RAE_THANK_YOU_URL`/`RAE_PAYMENT_FAILED_URL`,
 звірка полів returnUrl на sandbox-оплаті через тунель (prod-checklist, розділ 6). Далі — як раніше:
@@ -21,7 +21,10 @@ Clarity ввімкнено в коді; запуск: push/PR → деплой �
 
 ## В роботі
 
-_Немає._
+- **Сторінка «Дякуємо»** (гілка `thank-you-page`): Webflow `/thank-you` + логіка в `app.js` (стани approved/pending/невідомо,
+  номер замовлення, очищення кошика лише за approved). tester: PASS, security: PASS (2 низькі — prod-checklist, розділ 6).
+  Чекає «так» користувача: коміт → PR → merge → publish → env Netlify `RAE_THANK_YOU_URL`, `WFP_RETURN_URL` → новий деплой →
+  тестова оплата sandbox (успішна й невдала), звірка логу `[wfp-return]`. Лист не обіцяємо, поки Brevo не заданий на проді.
 
 ## Зроблено
 
@@ -30,12 +33,13 @@ _Немає._
   подія `rae:cookie-consent`; старий `rae_cookie_banner_closed` згодою не є. Власний банер з `analytics.js`
   прибрано. Вписано Clarity ID `ztgmn6spvb`, `enabled: true`; GA4 і Meta порожні. Скрипт банера (Footer) і
   політика (розділ 5 та пов'язані пункти) збережені у Webflow. tester: PASS (повна, коло 1).
-  **Чекає:** push/PR → деплой, тег `analytics.js` у Head Webflow, publish, перевірка в Clarity.
+  Запущено: PR #3 → `main` (`b707afc`), тег `analytics.js` першим у Head Webflow, publish лише на
+  `webflow.io`. Перевірено наживо (375/1440, 7 сторінок): до згоди 0 запитів і кук, після — `collect` 204.
 
 - **2026-12-18** — Webflow `/privacy-policy`: у rich text замість скопійованого тексту про повернення —
   політика конфіденційності (11 розділів: замовлення, форма «Консультація», Clarity із записами сесій і
   тепловими картами, cookie, відмова, права). Описує лише Clarity. Вигляд перевірено підстановкою фрагмента на
-  `/returns-and-exchanges` (375/1440). **Чекає:** publish, перевірка юристом, e-mail у футері.
+  `/returns-and-exchanges` (375/1440). Опубліковано. **Чекає:** перевірка юристом, e-mail у футері, публікація `SRM_B` у п. 4.2 (додано у Webflow 2026-12-18).
 
 - **2026-12-18** — *(замінено записом про згоду вище)* Кукі-банер: скрипт у Webflow Custom code (Footer) показує `#cookie-banner`, клік по
   `#cookie-btn` ховає його на 12 місяців (`rae_cookie_banner_closed`). Перевірено техлідом на сторінках
