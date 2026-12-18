@@ -187,7 +187,7 @@ describe("buildWfpPayload", () => {
   it("amount = сума з дробовими цінами, масиви дзеркалять кошик", () => {
     const payload = utils.buildWfpPayload(cart);
     expect(payload.amount).toBe("2601.00");
-    expect(payload.currency).toBe(utils.WFP_CURRENCY);
+    expect(payload.currency).toBe("UAH"); // = WFP_CURRENCY у validate-wfp.js, інакше checkout дасть 400
     expect(payload.productPrice).toEqual(["1250.50", "100.00"]);
     expect(payload.productCount).toEqual(["2", "1"]);
     expect(Number.isInteger(payload.orderDate)).toBe(true);
@@ -471,7 +471,7 @@ describe("cartTotal з недовіреними даними", () => {
 
 describe("getCartWithExpiry: items не масив", () => {
   it("обʼєкт замість масиву -> []", () => {
-    localStorage.setItem(utils.CART_STORAGE_KEY, JSON.stringify({ items: { a: 1 }, savedAt: Date.now() }));
+    localStorage.setItem(utils.CART_STORAGE_KEY, JSON.stringify({ items: { a: 1 }, savedAt: Date.now(), currency: utils.WFP_CURRENCY }));
     expect(utils.getCartWithExpiry()).toEqual([]);
     localStorage.clear();
   });
@@ -605,7 +605,8 @@ describe("normalizeCartItems", () => {
 
 describe("getCartWithExpiry: валідація savedAt й позицій", () => {
   afterEach(() => localStorage.clear());
-  const put = (items, savedAt) => localStorage.setItem(utils.CART_STORAGE_KEY, JSON.stringify({ items, savedAt }));
+  const put = (items, savedAt, currency = utils.WFP_CURRENCY) =>
+    localStorage.setItem(utils.CART_STORAGE_KEY, JSON.stringify({ items, savedAt, currency }));
   const good = { name: "A", price: 1, cnt: 1 };
 
   it("null-позиції відкидаються", () => {
@@ -617,6 +618,29 @@ describe("getCartWithExpiry: валідація savedAt й позицій", () =
     put([good], savedAt);
     expect(utils.getCartWithExpiry()).toEqual([]);
     expect(localStorage.getItem(utils.CART_STORAGE_KEY)).toBeNull();
+  });
+
+  it("запис без currency (старий кошик) -> [] і ключ видалено", () => {
+    localStorage.setItem(utils.CART_STORAGE_KEY, JSON.stringify({ items: [good], savedAt: Date.now() }));
+    expect(utils.getCartWithExpiry()).toEqual([]);
+    expect(localStorage.getItem(utils.CART_STORAGE_KEY)).toBeNull();
+  });
+
+  it("currency не збігається з валютою оплати (USD) -> [] і ключ видалено", () => {
+    put([good], Date.now(), "USD");
+    expect(utils.getCartWithExpiry()).toEqual([]);
+    expect(localStorage.getItem(utils.CART_STORAGE_KEY)).toBeNull();
+  });
+
+  it("currency збігається (UAH) -> кошик цілий", () => {
+    put([good], Date.now(), "UAH");
+    expect(utils.getCartWithExpiry()).toEqual([good]);
+    expect(localStorage.getItem(utils.CART_STORAGE_KEY)).not.toBeNull();
+  });
+
+  it("setCartWithExpiry пише поточну валюту", () => {
+    utils.setCartWithExpiry([good]);
+    expect(JSON.parse(localStorage.getItem(utils.CART_STORAGE_KEY)).currency).toBe(utils.WFP_CURRENCY);
   });
 
   it("JSON null -> []", () => {

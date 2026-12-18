@@ -8,7 +8,7 @@ const realCallback = (overrides = {}) => ({
   merchantAccount: MERCHANT,
   orderReference: "RAE_12345678",
   amount: 1547.36,
-  currency: "USD",
+  currency: "UAH",
   authCode: "541963",
   cardPan: "41****8217",
   transactionStatus: "Approved",
@@ -41,7 +41,7 @@ describe("validateCallbackFields", () => {
   });
 
   it("orderReference лише RAE_ + 8 цифр", () => {
-    for (const orderReference of ["x;RAE_00000001;1;USD;;;Approved;1100", "RAE_1234567", "rae_12345678", "", "www.market.ua"]) {
+    for (const orderReference of ["x;RAE_00000001;1;UAH;;;Approved;1100", "RAE_1234567", "rae_12345678", "", "www.market.ua"]) {
       expect(check({ orderReference })).toContain("orderReference");
     }
   });
@@ -52,8 +52,8 @@ describe("validateCallbackFields", () => {
     }
   });
 
-  it("currency — лише USD", () => {
-    for (const currency of ["UAH", "1700000000", "usd", ""]) {
+  it("currency — лише UAH", () => {
+    for (const currency of ["USD", "1700000000", "uah", ""]) {
       expect(check({ currency })).toContain("currency");
     }
   });

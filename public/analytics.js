@@ -33,7 +33,7 @@ const ANALYTICS_CONFIG = {
 // ==============================
 // КОНСТАНТИ
 // ==============================
-const ANALYTICS_CURRENCY = "USD"; // = WFP_CURRENCY в app.js
+const ANALYTICS_CURRENCY = "UAH"; // = WFP_CURRENCY в app.js
 const GA4_ID_PATTERN = /^G-[A-Z0-9]+$/;
 const META_PIXEL_ID_PATTERN = /^\d{5,20}$/;
 const CLARITY_ID_PATTERN = /^[a-z0-9]{3,32}$/;
@@ -54,10 +54,10 @@ const CONSENT_TTL_MS = 365 * 24 * 60 * 60 * 1000;     // згода діє 12 м
 const THANK_YOU_SELECTOR = "[data-rae-thank-you]";
 
 // Межі «розумних» значень: усе, що поза ними, — сміття з localStorage/підміна, у сервіси не йде.
-const MAX_PRICE = 1000000;       // ціна одиниці, USD (столики коштують сотні/тисячі)
+const MAX_PRICE = 1000000;       // ціна одиниці, UAH (столики — десятки тисяч, найдорожчі ~80–90 тис.)
 const MAX_QUANTITY = 1000;       // кількість однієї позиції
 const MAX_ITEMS = 200;           // ліміт items у GA4 на подію
-const MAX_EVENT_VALUE = 10000000; // сума події, USD
+const MAX_EVENT_VALUE = 10000000; // сума події, UAH (понад 100 найдорожчих столиків)
 const PURCHASE_VALUE_TOLERANCE = 0.01;
 
 // ==============================
@@ -238,7 +238,7 @@ function buildEventPlan(eventName, items, options = {}) {
   if (lines.length === 0) return null;
   // нереальна сума події -> не шлемо
   if (sumValue(lines) > MAX_EVENT_VALUE) return null;
-  // валюта лише USD (як WFP_CURRENCY); параметр options.currency поки не змінює її
+  // валюта лише UAH (як WFP_CURRENCY); параметр options.currency поки не змінює її
   const currency = ANALYTICS_CURRENCY;
 
   const ga4Params = buildGa4Params(lines, currency);
@@ -304,7 +304,7 @@ function isPendingFresh(record, now) {
   return savedAt > 0 && savedAt <= now && now - savedAt <= PENDING_PURCHASE_TTL_MS;
 }
 
-// Сирий рядок localStorage -> масив структурно валідних записів (сміття відкидається).
+// Сирий рядок localStorage -> масив структурно валідних записів (сміття й записи не в ANALYTICS_CURRENCY відкидаються).
 function parsePendingList(raw) {
   if (typeof raw !== "string" || raw === "") return [];
   try {
@@ -316,7 +316,9 @@ function parsePendingList(raw) {
         typeof record === "object" &&
         isValidOrderReference(record.orderReference) &&
         Array.isArray(record.items) &&
-        Number.isFinite(record.savedAt)
+        Number.isFinite(record.savedAt) &&
+        // запис в іншій валюті (або старий без поля) не шлемо: сума була б у чужій валюті
+        record.currency === ANALYTICS_CURRENCY
     );
   } catch {
     return [];

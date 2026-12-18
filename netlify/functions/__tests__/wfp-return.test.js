@@ -7,14 +7,15 @@ import { WFP_SANDBOX } from "../utils/wfp-config.js";
 import { buildCallbackBaseString, hmacMd5Hex } from "../utils/wfp-signature.js";
 
 const SECRET = WFP_SANDBOX.secretKey;
-const THANK_YOU = "https://rae.example/thank-you";
-const FAILED = "https://rae.example/payment-failed";
+const STAGING = "https://rae-otsedesign.webflow.io";
+const PRODUCTION = "https://www.raebytovstyi.com";
+const THANK_YOU = `${STAGING}/thank-you`; // за замовчуванням тести йдуть у тестовому режимі
 
 const returnData = (overrides = {}) => ({
   merchantAccount: WFP_SANDBOX.merchantAccount,
   orderReference: "RAE_12345678",
   amount: "200.00",
-  currency: "USD",
+  currency: "UAH",
   authCode: "541963",
   cardPan: "41****8217",
   transactionStatus: "Approved",
@@ -44,8 +45,7 @@ beforeEach(() => {
   vi.stubEnv("WFP_TEST_MODE", "true");
   vi.stubEnv("WFP_TEST_SECRET_KEY", "");
   vi.stubEnv("WFP_MERCHANT_ACCOUNT", "");
-  vi.stubEnv("RAE_THANK_YOU_URL", THANK_YOU);
-  vi.stubEnv("RAE_PAYMENT_FAILED_URL", FAILED);
+  vi.stubEnv("NETLIFY_DEV", "");
   spies = ["log", "warn", "error"].map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
 });
 
@@ -76,11 +76,20 @@ describe("wfp-return handler", () => {
     expect(response.headers.Location).toBe(`${THANK_YOU}?order=RAE_12345678&status=pending`);
   });
 
-  it("підписаний Declined → failed з order", async () => {
+  it("підписаний Declined → 200 і сторінка відмови з посиланням на сайт, без console.error", async () => {
     const data = sign(returnData({ transactionStatus: "Declined", authCode: "", reasonCode: "1101" }));
     const response = await handler(formEvent(data));
-    expect(response.statusCode).toBe(303);
-    expect(response.headers.Location).toBe(`${FAILED}?order=RAE_12345678`);
+    expect(response.statusCode).toBe(200);
+    expect(response.headers.Location).toBeUndefined();
+    expect(response.headers).toMatchObject({
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+    });
+    expect(response.body).toContain("Оплата не пройшла");
+    expect(response.body).toContain(`href="${STAGING}/"`);
+    for (const leaked of ["RAE_12345678", "buyer", "8217"]) expect(response.body).not.toContain(leaked);
+    expect(console.error).not.toHaveBeenCalled();
   });
 
   it("підроблений підпис Approved → нейтральне thank-you без order і status (fail-soft)", async () => {
@@ -93,7 +102,7 @@ describe("wfp-return handler", () => {
   it("відсутній підпис або непередбачений формат полів → thank-you без параметрів, invalidFields у лозі", async () => {
     const noSignature = await handler(formEvent(returnData()));
     expect(noSignature.headers.Location).toBe(THANK_YOU);
-    const otherFormat = await handler(formEvent(sign(returnData({ currency: "UAH" }))));
+    const otherFormat = await handler(formEvent(sign(returnData({ currency: "USD" }))));
     expect(otherFormat.headers.Location).toBe(THANK_YOU);
     expect(logsText()).toContain("invalidFields");
     expect(logsText()).toContain("currency");
@@ -136,15 +145,6 @@ describe("wfp-return handler", () => {
     expect(logsText()).not.toContain("secret body detail");
   });
 
-  it("непередбачений виняток без env → fallback-HTML unknown", async () => {
-    vi.stubEnv("RAE_THANK_YOU_URL", "");
-    const event = { httpMethod: "POST", headers: {} };
-    Object.defineProperty(event, "body", { get() { throw new Error("x"); } });
-    const response = await handler(event);
-    expect(response.statusCode).toBe(200);
-    expect(response.body).toContain("Дякуємо за замовлення");
-  });
-
   it("порожнє/сміттєве тіло → thank-you без параметрів", async () => {
     const response = await handler({ httpMethod: "POST", headers: {}, body: "garbage" });
     expect(response.headers.Location).toBe(THANK_YOU);
@@ -174,29 +174,58 @@ describe("wfp-return handler", () => {
     expect(logs).toContain("RAE_12345678");
   });
 
-  it("env не задано → 200 HTML з текстом і console.error з назвою змінної", async () => {
-    vi.stubEnv("RAE_THANK_YOU_URL", "");
-    const response = await handler(formEvent(sign(returnData())));
-    expect(response.statusCode).toBe(200);
-    expect(response.headers["Content-Type"]).toContain("text/html");
-    expect(response.body).toContain("Оплату отримано");
-    expect(logsText()).toContain("RAE_THANK_YOU_URL");
-  });
-
-  it("не-https env → як не задано", async () => {
-    vi.stubEnv("RAE_PAYMENT_FAILED_URL", "http://rae.example/payment-failed");
-    const response = await handler(formEvent(sign(returnData({ transactionStatus: "Expired", authCode: "" }))));
-    expect(response.statusCode).toBe(200);
-    expect(response.body).toContain("Оплата не пройшла");
-    expect(logsText()).toContain("RAE_PAYMENT_FAILED_URL");
-  });
-
   it("live без секрету → нейтральне thank-you, console.error", async () => {
     vi.stubEnv("WFP_TEST_MODE", "false");
     vi.stubEnv("WFP_SECRET_KEY", "");
     vi.stubEnv("WFP_MERCHANT_ACCOUNT", WFP_SANDBOX.merchantAccount);
     const response = await handler(formEvent(sign(returnData())));
-    expect(response.headers.Location).toBe(THANK_YOU);
+    expect(response.headers.Location).toBe(`${PRODUCTION}/thank-you`);
     expect(logsText()).toContain("WFP_SECRET_KEY");
+  });
+});
+
+// Увесь потік для трьох режимів: корінь адреси залежить лише від env
+describe.each([
+  ["live", { WFP_TEST_MODE: "false" }, PRODUCTION],
+  ["test mode", { WFP_TEST_MODE: "true" }, STAGING],
+  ["netlify dev з live-мерчантом", { WFP_TEST_MODE: "false", NETLIFY_DEV: "true" }, STAGING],
+])("корінь адреси: %s", (_, env, origin) => {
+  beforeEach(() => {
+    vi.stubEnv("WFP_SECRET_KEY", SECRET);
+    vi.stubEnv("WFP_MERCHANT_ACCOUNT", WFP_SANDBOX.merchantAccount);
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+  });
+
+  it("Approved і Pending → «Дякуємо» зі статусом", async () => {
+    const approved = await handler(formEvent(sign(returnData())));
+    expect(approved.headers.Location).toBe(`${origin}/thank-you?order=RAE_12345678&status=approved`);
+    const pending = await handler(formEvent(sign(returnData({ transactionStatus: "Pending" }))));
+    expect(pending.headers.Location).toBe(`${origin}/thank-you?order=RAE_12345678&status=pending`);
+  });
+
+  it("Declined → сторінка відмови з посиланням на корінь", async () => {
+    const response = await handler(formEvent(sign(returnData({ transactionStatus: "Declined" }))));
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toContain(`href="${origin}/"`);
+  });
+
+  it("невалідний підпис і GET → «Дякуємо» без параметрів", async () => {
+    const forged = await handler(formEvent({ ...returnData(), merchantSignature: "f".repeat(32) }));
+    expect(forged.headers.Location).toBe(`${origin}/thank-you`);
+    const get = await handler({ httpMethod: "GET", headers: {} });
+    expect(get.headers.Location).toBe(`${origin}/thank-you`);
+  });
+
+  it("підроблені Host / X-Forwarded-Host / rawUrl ні на що не впливають", async () => {
+    const spoof = (event) => ({
+      ...event,
+      headers: { ...event.headers, host: "evil.example", Host: "evil.example", "x-forwarded-host": "evil.example" },
+      rawUrl: "https://evil.example/.netlify/functions/wfp-return",
+    });
+    const approved = await handler(spoof(formEvent(sign(returnData()))));
+    expect(approved.headers.Location).toBe(`${origin}/thank-you?order=RAE_12345678&status=approved`);
+    const declined = await handler(spoof(formEvent(sign(returnData({ transactionStatus: "Declined" })))));
+    expect(declined.body).toContain(`href="${origin}/"`);
+    expect(declined.body).not.toContain("evil.example");
   });
 });

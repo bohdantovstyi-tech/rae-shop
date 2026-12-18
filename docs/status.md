@@ -6,9 +6,8 @@
 ## Наступний крок
 
 Clarity **запущено на staging** 2026-12-18 (`rae-otsedesign.webflow.io`); звірити появу сесій у кабінеті Clarity.
-Для події `purchase` ще потрібні сторінки Webflow «Дякуємо» (`data-rae-thank-you`)
-і «Оплата не пройшла», env `WFP_RETURN_URL`/`RAE_THANK_YOU_URL`/`RAE_PAYMENT_FAILED_URL`,
-звірка полів returnUrl на sandbox-оплаті через тунель (prod-checklist, розділ 6). Далі — як раніше:
+Запуск «Дякуємо» + гривні (див. «В роботі»): **одночасно** publish Webflow з гривневими цінами (міняє користувач)
+і merge/деплой коду, потім env `WFP_RETURN_URL` і тестові оплати. Live — не раніше ніж через 3 дні. Далі — як раніше:
 Вибрати задачу з [prod-checklist.md](prod-checklist.md): блокер проду **серверна
 перевірка цін** (backend); вада кошика `.remove-btn` з розділу «6. UX» (frontend → tester).
 Знахідки security (середньо/низько) від 2026-12-10 — чекають рішення користувача.
@@ -23,8 +22,12 @@ Clarity **запущено на staging** 2026-12-18 (`rae-otsedesign.webflow.io
 
 - **Сторінка «Дякуємо»** (гілка `thank-you-page`): Webflow `/thank-you` + логіка в `app.js` (стани approved/pending/невідомо,
   номер замовлення, очищення кошика лише за approved). tester: PASS, security: PASS (2 низькі — prod-checklist, розділ 6).
-  Чекає «так» користувача: коміт → PR → merge → publish → env Netlify `RAE_THANK_YOU_URL`, `WFP_RETURN_URL` → новий деплой →
-  тестова оплата sandbox (успішна й невдала), звірка логу `[wfp-return]`. Лист не обіцяємо, поки Brevo не заданий на проді.
+  Закомічено локально (`fc0977b`).
+- **Валюта UAH і адреса повернення за режимом** (та сама гілка): оплата лише в UAH, кошик із позначкою валюти;
+  live → `www.raebytovstyi.com`, sandbox/тунель → `rae-otsedesign.webflow.io` (`utils/site-origin.js`);
+  відмова → сторінка «Оплата не пройшла» від `wfp-return`. security: PASS; tester: FAIL → PASS (коло 2).
+- **Чекає користувача:** гривневі ціни й знак у картках у Webflow (не публікувати окремо від коду), потім «так» на push → PR → merge,
+  publish, env `WFP_RETURN_URL` у Netlify. Користувач просив поки лише локальні коміти (2026-12-18).
 
 ## Зроблено
 

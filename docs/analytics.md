@@ -110,7 +110,7 @@ const ANALYTICS_CONFIG = {
 
 ### Події
 
-Валюта — завжди `USD` (`WFP_CURRENCY` в `app.js`). `value` = Σ price×quantity з нормалізованих
+Валюта — завжди `UAH` (`WFP_CURRENCY` в `app.js`; запис `rae_pending_purchase` теж у UAH). `value` = Σ price×quantity з нормалізованих
 значень кошика (`toSafeNumber`/`toCount`), без NaN. `item_id`/`id` — slug назви товару
 (`slugifyName`; SKU на сайті немає); `item_name` — назва; `item_variant` — `колір / матеріал / ВxР CM`
 (порожні частини пропускаються, поле не шлеться, якщо порожнє). Варіант збирається окремо від
@@ -143,16 +143,16 @@ const ANALYTICS_CONFIG = {
 (або єдиний `.product` на сторінці); каталог з багатьма картками без радіо подію не шле.
 
 **Жодних PII:** ні email, ні телефону, ні імені (їх на сайті немає, WFP збирає сам). `orderReference`
-іде лише як `transaction_id` покупки: параметри `order` і `status` з адреси сторінки «Дякуємо» /
-«Оплата не пройшла» `analytics.js` забирає **на старті, до ініціалізації сервісів** (`stripReturnParams` +
+іде лише як `transaction_id` покупки: параметри `order` і `status` з адреси сторінки «Дякуємо»
+`analytics.js` забирає **на старті, до ініціалізації сервісів** (`stripReturnParams` +
 `history.replaceState`; інші query-параметри й hash лишаються), тож у `page_location` GA4, Meta `PageView`
 і URL сесії Clarity вони не потрапляють. Значення зберігаються в замиканні, `purchase` бере їх звідти.
 Прибирається лише при `enabled:true` (вимкнено — адреса не чіпається). Побічний ефект: reload сторінки
 «Дякуємо» вже без `?order=…` — це й є бажаний дедуп (повторного `purchase` немає).
 
-**Межі значень:** позиція з ціною > 1 000 000 або кількістю > 1000 відкидається цілком (подія з
+**Межі значень:** позиція з ціною > 1 000 000 грн або кількістю > 1000 відкидається цілком (подія з
 вигаданими числами гірша за відсутню); у подію йде не більше 200 позицій (ліміт GA4); сума події
-> 10 000 000 -> подія не йде. `Infinity`/`NaN` дають 0 і відкидаються. Для `purchase` `value` із запису
+> 10 000 000 грн -> подія не йде (найдорожчий столик — до ~90 000 грн, тож запас достатній). `Infinity`/`NaN` дають 0 і відкидаються. Для `purchase` `value` із запису
 очікуваної покупки використовується, лише якщо збігається із сумою позицій (±0.01); інакше береться сума
 позицій (подію не скасовуємо — покупка справжня, а суму визначають самі позиції).
 
@@ -164,7 +164,8 @@ const ANALYTICS_CONFIG = {
    `{orderReference, value, currency, items, savedAt}` з TTL 1 доба. Пишеться **лише коли
    аналітику ввімкнено** — при `enabled:false` у localStorage не з'являється нічого нового.
 2. Бекенд (`wfp-return`) перенаправляє покупця на сторінку Webflow «Дякуємо»:
-   `?order=RAE_12345678&status=approved` (або `status=pending`); невдачу — на «Оплата не пройшла» `?order=…`.
+   `?order=RAE_12345678&status=approved` (або `status=pending`); при відмові `wfp-return` сам показує
+   сторінку «Оплата не пройшла» (на домені Netlify, без аналітики й без редіректу).
 3. На сторінці з маркером `[data-rae-thank-you]` `analytics.js` стріляє `purchase`, лише якщо
    одночасно: маркер є, `status=approved`, `order` ∈ `^RAE_\d{8}$`, збігається з `orderReference`
    непротермінованої очікуваної покупки й ще не відправлявся (чисте рішення — `decidePurchase`).
@@ -220,12 +221,12 @@ const ANALYTICS_CONFIG = {
    Site settings, Webflow Analyze): він прибирає `?order=` з адреси лише для тегів, що вантажаться після нього.
 5. **Сторінки Webflow:**
    - «Дякуємо»: додати елемент з атрибутом `data-rae-thank-you`.
-   - «Оплата не пройшла»: без маркера.
    - Кукі-банер: `#cookie-banner` / `#cookie-btn`, скрипт у Webflow Custom code (Footer). **Нова версія
      скрипта** (ключ `rae_cookie_consent` + подія `rae:cookie-consent`) має бути вставлена **до або разом із**
      вмиканням `enabled: true`; старий скрипт (`rae_cookie_banner_closed`) згоди не дає, і аналітика
      просто не стартуватиме. Атрибутів `data-rae-cookie-banner*` більше немає. Деталі — [dom-hooks.md](dom-hooks.md).
-6. **Env бекенду** (описує [env.md](env.md)): `WFP_RETURN_URL`, `RAE_THANK_YOU_URL`, `RAE_PAYMENT_FAILED_URL`.
+6. **Env бекенду** (описує [env.md](env.md)): `WFP_RETURN_URL`. Адреса сайту для «Дякуємо» — константа
+   в `utils/site-origin.js`, не env.
 7. **Форма «Консультація»** (навбар, усі сторінки; поля `name`, `Phone-Email`, `Message`). Для Clarity
    нічого обов'язкового: текст у полях він маскує завжди; для запасу — `data-clarity-mask="true"` на форму.
    **До вмикання Meta Pixel:** вимкнути Automatic Advanced Matching у Meta Events Manager і додати

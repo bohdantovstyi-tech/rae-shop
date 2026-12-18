@@ -40,7 +40,7 @@ const pendingOrder = (overrides = {}) => ({
   productCount: ["2"],
   productPrice: ["100.00"],
   amount: "200.00",
-  currency: "USD",
+  currency: "UAH",
   createdAt: Date.now(),
   ...overrides,
 });
@@ -50,7 +50,7 @@ const callbackData = (overrides = {}) => ({
   merchantAccount: WFP_SANDBOX.merchantAccount,
   orderReference: ORDER_REF,
   amount: 200,
-  currency: "USD",
+  currency: "UAH",
   authCode: "541963",
   cardPan: "41****8217",
   transactionStatus: "Approved",
@@ -192,6 +192,14 @@ describe("wfp-callback: справжній колбек", () => {
     expect(sendOrderConfirmationEmail).not.toHaveBeenCalled();
     expect(capturedLogs(spies)).toContain("amount/currency differ");
   });
+
+  it("USD у колбеку не приймається навіть з правильним HMAC і записом у USD → листа немає, ACK є", async () => {
+    orders.set(ORDER_REF, pendingOrder({ currency: "USD" }));
+    const response = await handler(postEvent(signCallback(callbackData({ currency: "USD" }))));
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.body).status).toBe("accept");
+    expect(sendOrderConfirmationEmail).not.toHaveBeenCalled();
+  });
 });
 
 describe("wfp-callback: ACK не є оракулом підпису (PoC security, п.1)", () => {
@@ -200,14 +208,14 @@ describe("wfp-callback: ACK не є оракулом підпису (PoC securit
 
     // Крок 1: orderReference, склеєний так, щоб рядок ACK = рядок колбеку
     const step1 = await handler(postEvent({
-      orderReference: "x;RAE_00000001;1;USD;;;Approved;1100",
+      orderReference: "x;RAE_00000001;1;UAH;;;Approved;1100",
       merchantSignature: "0".repeat(32),
     }));
     const ack1 = JSON.parse(step1.body);
     expect(step1.statusCode).toBe(200);
     expect(ack1.status).toBe("accept");
     // ACK на невалідне тіло не підписано справжнім HMAC
-    const oracleSig = hmacMd5Hex(buildAckBaseString("x;RAE_00000001;1;USD;;;Approved;1100", "accept", ack1.time), SECRET);
+    const oracleSig = hmacMd5Hex(buildAckBaseString("x;RAE_00000001;1;UAH;;;Approved;1100", "accept", ack1.time), SECRET);
     expect(ack1.signature).not.toBe(oracleSig);
 
     // Крок 2: колбек, базовий рядок якого буквально збігається з рядком ACK
@@ -215,7 +223,7 @@ describe("wfp-callback: ACK не є оракулом підпису (PoC securit
       merchantAccount: "x",
       orderReference: "RAE_00000001",
       amount: "1",
-      currency: "USD",
+      currency: "UAH",
       authCode: "",
       cardPan: "",
       transactionStatus: "Approved",
@@ -243,7 +251,7 @@ describe("checkout: fallback-форма не дає підробити колб�
   const attackPayload = () => ({
     orderDate: 1700000000,
     amount: "200.00",
-    currency: "USD",
+    currency: "UAH",
     productName: ["Approved"],
     productCount: ["1"],
     productPrice: ["200.00"],
@@ -283,7 +291,7 @@ describe("checkout: fallback-форма не дає підробити колб�
       amount: orderReference,
       currency: wfp.fields.orderDate,
       authCode: "200.00",
-      cardPan: "USD",
+      cardPan: "UAH",
       transactionStatus: "Approved",
       reasonCode: "1;200.00",
       email: "victim@example.com",

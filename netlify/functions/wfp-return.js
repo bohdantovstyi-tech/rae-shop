@@ -1,11 +1,12 @@
 // netlify/functions/wfp-return.js
-// WayForPay — returnUrl («перехідник» на сторінку «Дякуємо» / «Оплата не пройшла»).
+// WayForPay — returnUrl («перехідник» на «Дякуємо» або сторінка «Оплата не пройшла»).
 //
 // Після оплати WFP повертає покупця на returnUrl методом POST з полями транзакції.
 // Статична сторінка Webflow POST не прийме й статусу не знає, тому:
 // 1) розбираємо тіло (той самий парсер, що й у колбеку);
 // 2) перевіряємо формат полів і підпис тим самим секретом, що й колбек (utils/wfp-config.js);
-// 3) відповідаємо 303 See Other на URL з env (RAE_THANK_YOU_URL / RAE_PAYMENT_FAILED_URL).
+// 3) відмова з валідним підписом → 200 і сторінка «Оплата не пройшла» від самої функції;
+//    усе інше → 303 See Other на «Дякуємо». Корінь сайту (прод чи staging) — utils/site-origin.js.
 //
 // Стан замовлення не змінюємо й листів не шлемо — це робить лише колбек serviceUrl.
 // Підпис і сирі поля в лог не пишемо (див. «оракул підпису» в docs/wayforpay.md).
@@ -14,8 +15,8 @@ import { parseCallbackBody } from "./utils/parse-callback-body.js";
 import { truncateForLog } from "./utils/wfp-callback-fields.js";
 import { resolveMerchant, resolveWfpSecret } from "./utils/wfp-config.js";
 import {
-  buildFallbackHtml,
-  buildReturnRedirect,
+  buildPaymentFailedHtml,
+  buildThankYouUrl,
   normalizeReturnData,
   resolveReturnOutcome,
   RETURN_OUTCOME,
@@ -24,27 +25,24 @@ import {
 
 const s = (v) => (v == null || typeof v === "object" ? "" : String(v));
 
-// Редірект і запасна сторінка не кешуються: результат залежить від тіла POST
+// Редірект і сторінка відмови не кешуються: результат залежить від тіла POST
 // Referrer-Policy на 303 діє на наступну навігацію: сторінка «Дякуємо» не отримає в
 // document.referrer повний URL сторінки оплати WFP (а з ним — і теги аналітики)
 const NO_STORE = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
 
-// Відповідь за результатом: 303 на URL з env або запасний HTML, якщо змінної немає / не https
+// Відповідь за результатом: FAILED → власна сторінка, решта → 303 на «Дякуємо»
 function respond({ outcome, orderReference = "", isSignatureValid = false }) {
-  const redirect = buildReturnRedirect({ outcome, orderReference, isSignatureValid });
-
-  if (redirect.missingVar) {
-    console.error(`[wfp-return] Missing or invalid (non-https) env var: ${redirect.missingVar}`);
+  if (outcome === RETURN_OUTCOME.FAILED) {
     return {
       statusCode: 200,
       headers: { ...NO_STORE, "Content-Type": "text/html; charset=utf-8" },
-      body: buildFallbackHtml(outcome),
+      body: buildPaymentFailedHtml(),
     };
   }
 
   return {
     statusCode: 303,
-    headers: { ...NO_STORE, Location: redirect.location },
+    headers: { ...NO_STORE, Location: buildThankYouUrl({ outcome, orderReference, isSignatureValid }) },
     body: "",
   };
 }

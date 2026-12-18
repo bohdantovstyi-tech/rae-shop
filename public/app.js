@@ -12,11 +12,9 @@
 // ==============================
 // WayForPay. merchant-поля, секрет, orderReference, apiVersion і serviceUrl/returnUrl
 // визначає лише бекенд — тут їх немає й бути не повинно.
-// TODO: валюта не підтверджена. Sandbox приймає UAH/USD/EUR на етапі створення
-// платіжного URL, тож питання вирішує лише кабінет реального мерчанта Rae.
-// Якщо там увімкнено тільки UAH — змінити тут і звузити ALLOWED_CURRENCIES
-// у netlify/functions/utils/validate-wfp.js.
-const WFP_CURRENCY = "USD";
+// Валюта оплати — UAH, має збігатися з WFP_CURRENCY у netlify/functions/utils/validate-wfp.js
+// (інша → 400). Конвертації немає: ціни в data-price мають бути в гривнях.
+const WFP_CURRENCY = "UAH";
 const WFP_DEFAULT_PSP = "card";
 const WFP_PAYMENT_SYSTEMS = "card;googlePay;applePay";
 const WFP_DELIVERY_LIST = "nova;nova_pl;other";
@@ -399,7 +397,8 @@ function resolveReturnView(params, stored) {
 
 // Кошик у localStorage (TTL 3 дні)
 function setCartWithExpiry(cart) {
-  const data = { items: cart, savedAt: Date.now() };
+  // currency: ціни кошика прив'язані до валюти оплати; запис в іншій валюті (або старий без поля) не читаємо
+  const data = { items: cart, savedAt: Date.now(), currency: WFP_CURRENCY };
   localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(data));
 }
 
@@ -422,6 +421,12 @@ function getCartWithExpiry() {
     const savedAt = data ? data.savedAt : NaN;
     // savedAt має бути скінченним числом, не з майбутнього й не старшим за TTL
     if (!Number.isFinite(savedAt) || savedAt <= 0 || savedAt > Date.now() || Date.now() - savedAt > CART_TTL_MS) {
+      localStorage.removeItem(CART_STORAGE_KEY);
+      return [];
+    }
+    // Валюта запису != валюті оплати (зокрема старий запис без поля): ціни були в іншій валюті,
+    // оформлювати їх у поточній не можна — видаляємо, як прострочений.
+    if (data.currency !== WFP_CURRENCY) {
       localStorage.removeItem(CART_STORAGE_KEY);
       return [];
     }

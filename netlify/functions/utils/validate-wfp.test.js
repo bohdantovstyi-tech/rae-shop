@@ -5,7 +5,7 @@ import { validateWfpPayload } from "./validate-wfp.js";
 const validPayload = () => ({
   orderDate: 1700000000,
   amount: "200.00",
-  currency: "USD",
+  currency: "UAH",
   productName: ["Aria, Oak, Black, 45x60 CM"],
   productPrice: ["100.00"],
   productCount: ["2"],
@@ -25,14 +25,15 @@ describe("validateWfpPayload", () => {
 
   it("відхиляє невідому валюту й перелічує дозволені", () => {
     expect(validateWfpPayload({ ...validPayload(), currency: "PLN" }))
-      .toContain("currency must be one of: USD");
+      .toContain("currency must be one of: UAH");
   });
 
-  it("приймає лише USD: UAH і EUR з тією ж сумою відхиляються", () => {
-    // Аудит: UAH із сумою в доларах дав би оплату в ~40 разів меншу
-    for (const currency of ["UAH", "EUR", "usd", "", undefined]) {
+  it("приймає лише UAH: USD і EUR з тією ж сумою відхиляються", () => {
+    expect(validateWfpPayload({ ...validPayload(), currency: "UAH" })).toEqual([]);
+    // USD шле старий app.js з кешу: тиха заміна на UAH дала б оплату в ~40 разів меншу
+    for (const currency of ["USD", "EUR", "uah", "", undefined]) {
       expect(validateWfpPayload({ ...validPayload(), currency }))
-        .toContain("currency must be one of: USD");
+        .toContain("currency must be one of: UAH");
     }
   });
 
@@ -61,7 +62,7 @@ describe("validateWfpPayload", () => {
   it("порожні масиви товарів дають розходження суми (pricesSum = 0)", () => {
     // Зафіксовано як поточна поведінка: окремої помилки "кошик порожній" немає,
     // порожній кошик відсікається розбіжністю amount із нульовою сумою позицій.
-    expect(validateWfpPayload({ orderDate: 1700000000, amount: "100", currency: "USD", productPrice: [], productCount: [] }))
+    expect(validateWfpPayload({ orderDate: 1700000000, amount: "100", currency: "UAH", productPrice: [], productCount: [] }))
       .toEqual(["amount does not match sum(productPrice × productCount)"]);
   });
 

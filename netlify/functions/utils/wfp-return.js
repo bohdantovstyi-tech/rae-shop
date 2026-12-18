@@ -1,6 +1,6 @@
 // netlify/functions/utils/wfp-return.js
 // Чиста логіка «перехідника» returnUrl (netlify/functions/wfp-return.js): перевірка підпису
-// даних, з якими WFP повертає покупця, вибір результату і цільового URL для 303-редіректу.
+// даних, з якими WFP повертає покупця, вибір результату, URL «Дякуємо» і сторінка відмови.
 //
 // Поля й підпис на returnUrl вважаємо такими самими, як у serviceUrl-колбеку
 // (merchantAccount;orderReference;amount;currency;authCode;cardPan;transactionStatus;reasonCode):
@@ -10,6 +10,7 @@
 // Звірити на реальному POST від WFP — пункт у docs/prod-checklist.md.
 
 import { ORDER_REFERENCE_PATTERN, validateCallbackFields } from "./wfp-callback-fields.js";
+import { resolveSiteOrigin, THANK_YOU_PATH } from "./site-origin.js";
 import { buildCallbackBaseString, hmacMd5Hex, safeEqual } from "./wfp-signature.js";
 
 // Безпечний String лише для примітивів. Об'єкти й масиви → "": тіло контролює відправник, а
@@ -43,9 +44,6 @@ export const PENDING_TRANSACTION_STATUSES = Object.freeze([
   "WaitingAuthComplete",
 ]);
 
-export const THANK_YOU_URL_VAR = "RAE_THANK_YOU_URL";
-export const PAYMENT_FAILED_URL_VAR = "RAE_PAYMENT_FAILED_URL";
-
 // Підпис даних повернення. Формат полів перевіряється ДО HMAC (як у колбеку): поле з ";"
 // чи не у форматі WFP → підпис невалідний, навіть якщо HMAC збігся б
 export function verifyReturnSignature(rawData = {}, { secret, merchantAccount } = {}) {
@@ -76,26 +74,11 @@ export function resolveReturnOutcome({ httpMethod, isSignatureValid, transaction
   return RETURN_OUTCOME.FAILED;
 }
 
-// URL з env: лише абсолютний https. Інакше (не задано, не парситься, http, javascript: …) — null,
-// і функція віддає запасну HTML-сторінку замість редіректу
-export function parseTargetUrl(value) {
-  const text = s(value).trim();
-  if (!text) return null;
-  try {
-    const url = new URL(text);
-    return url.protocol === "https:" ? url : null;
-  } catch (_) {
-    return null;
-  }
-}
-
-// Куди вести покупця. Повертає { location } або { missingVar } (назва змінної для console.error).
-// У query — лише order (і лише RAE_ + 8 цифр з валідним підписом) та status; жодних email,
-// телефону, картки чи суми. Хост і шлях — тільки з env, з даних запиту нічого не береться
-export function buildReturnRedirect({ outcome, orderReference, isSignatureValid, env = process.env }) {
-  const varName = outcome === RETURN_OUTCOME.FAILED ? PAYMENT_FAILED_URL_VAR : THANK_YOU_URL_VAR;
-  const url = parseTargetUrl(env[varName]);
-  if (!url) return { missingVar: varName };
+// URL сторінки «Дякуємо» для approved / pending / unknown. У query — лише order (і лише RAE_ +
+// 8 цифр з валідним підписом) та status; жодних email, телефону, картки чи суми. Хост і шлях —
+// константи з site-origin.js, з даних запиту нічого не береться
+export function buildThankYouUrl({ outcome, orderReference, isSignatureValid, env = process.env }) {
+  const url = new URL(THANK_YOU_PATH, resolveSiteOrigin(env));
 
   const reference = s(orderReference);
   if (isSignatureValid && ORDER_REFERENCE_PATTERN.test(reference)) {
@@ -104,39 +87,21 @@ export function buildReturnRedirect({ outcome, orderReference, isSignatureValid,
   if (outcome === RETURN_OUTCOME.APPROVED || outcome === RETURN_OUTCOME.PENDING) {
     url.searchParams.set("status", outcome);
   }
-  return { location: url.toString() };
+  return url.toString();
 }
 
-// Запасна сторінка, коли цільовий URL у env не задано чи невалідний. Лише статичний текст:
-// без даних запиту (нема чого екранувати) і без посилання (адреси сайту ми не знаємо)
-const FALLBACK_TEXT = {
-  [RETURN_OUTCOME.APPROVED]: {
-    title: "Дякуємо!",
-    message: "Дякуємо! Оплату отримано. Підтвердження замовлення надійде на вашу пошту.",
-  },
-  [RETURN_OUTCOME.PENDING]: {
-    title: "Оплата обробляється",
-    message: "Дякуємо! Оплата ще обробляється. Щойно вона завершиться, підтвердження надійде на вашу пошту.",
-  },
-  [RETURN_OUTCOME.UNKNOWN]: {
-    title: "Дякуємо!",
-    message: "Дякуємо за замовлення! Якщо оплату завершено, підтвердження надійде на вашу пошту.",
-  },
-  [RETURN_OUTCOME.FAILED]: {
-    title: "Оплата не пройшла",
-    message: "Оплата не пройшла. Поверніться на сайт і спробуйте ще раз.",
-  },
-};
-
-export function buildFallbackHtml(outcome) {
-  const { title, message } = FALLBACK_TEXT[outcome] || FALLBACK_TEXT[RETURN_OUTCOME.FAILED];
+// Сторінка «Оплата не пройшла»: окремої сторінки у Webflow немає, тож віддає її сама функція.
+// Лише статичний текст і посилання на корінь сайту (константа) — без даних запиту, тож
+// екранувати нічого. Кошик лишається в localStorage сайту: покупець може спробувати ще раз
+export function buildPaymentFailedHtml(env = process.env) {
   return [
     "<!DOCTYPE html>",
     '<html lang="uk">',
     '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
-    `<meta name="robots" content="noindex"><title>${title}</title></head>`,
-    `<body style="font-family:sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;text-align:center">`,
-    `<p>${message}</p>`,
+    '<meta name="robots" content="noindex"><title>Оплата не пройшла</title></head>',
+    '<body style="font-family:sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;text-align:center">',
+    "<p>Оплата не пройшла. Поверніться на сайт і спробуйте ще раз.</p>",
+    `<p><a href="${resolveSiteOrigin(env)}/">Повернутися на сайт</a></p>`,
     "</body></html>",
   ].join("");
 }

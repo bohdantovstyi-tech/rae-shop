@@ -42,8 +42,6 @@ Netlify **не читає** `.env` при деплої. У проді діють
 | `WFP_TEST_SECRET_KEY` | checkout, callback, wfp-return, `replay-callback.js` | порожньо (sandbox-дефолт) | не потрібен |
 | `WFP_SERVICE_URL` | checkout | `https://<slug>--rae-shop.netlify.live/.netlify/functions/wfp-callback` | `https://rae-shop.netlify.app/.netlify/functions/wfp-callback` |
 | `WFP_RETURN_URL` | checkout | опційно: `https://<slug>--rae-shop.netlify.live/.netlify/functions/wfp-return` | `https://rae-shop.netlify.app/.netlify/functions/wfp-return` (перехідник, **не** сторінка Webflow: WFP повертає покупця POST-ом) |
-| `RAE_THANK_YOU_URL` | wfp-return | https-URL сторінки «Дякуємо» (можна staging `webflow.io`) | https-URL сторінки «Дякуємо» на прод-домені Webflow |
-| `RAE_PAYMENT_FAILED_URL` | wfp-return | https-URL сторінки «Оплата не пройшла» | https-URL сторінки «Оплата не пройшла» на прод-домені |
 | `BREVO_API_KEY` | brevo | ключ Brevo | ключ Brevo |
 | `BREVO_ORDER_CONFIRMATION_TEMPLATE_ID` | brevo | ID шаблону | ID шаблону |
 | `BREVO_SENDER_EMAIL` / `_NAME` | brevo | опційно | опційно (відправник має бути верифікований) |
@@ -55,6 +53,19 @@ Netlify **не читає** `.env` при деплої. У проді діють
 
 **Один мерчант:** акаунт, домен, секрет і `WFP_TEST_MODE` мають належати одному мерчанту.
 Тестовий акаунт із live-секретом → WFP відхилить підпис.
+
+### Корінь сайту для повернення після оплати (`utils/site-origin.js`)
+
+Адреса сайту, на яку `wfp-return` веде покупця, — **не env**, а константи в коді (вони публічні):
+
+| Умова | Корінь |
+|---|---|
+| `WFP_TEST_MODE=true` **або** `NETLIFY_DEV=true` (`netlify dev`, зокрема тунель) | `https://rae-otsedesign.webflow.io` |
+| інакше (live-мерчант) | `https://www.raebytovstyi.com` |
+
+`NETLIFY_DEV` ставить сам Netlify CLI, у Netlify UI її **не задавати**. Поки Production працює з
+`WFP_TEST_MODE=true`, покупець і з проду повертається на staging. Заголовки запиту (`Host`) на
+адресу не впливають. Змінити домен — змінити константу й задеплоїти.
 
 ### Чого в Rae немає
 
@@ -117,12 +128,12 @@ URL=http://localhost:8888/.netlify/functions/checkout
 
 # валідний payload → 200, mode "offline" і payUrl (або mode "form")
 curl -s -X POST $URL -H 'Content-Type: application/json' -d '{"provider":"wayforpay","wfp":{
-  "orderDate":1700000000,"amount":"200.00","currency":"USD",
+  "orderDate":1700000000,"amount":"200.00","currency":"UAH",
   "productName":["Table, Oak, Black, 45x60 CM"],"productPrice":["100.00"],"productCount":["2"]}}'
 
 # amount не збігається з сумою → 400 "Invalid payload" з масивом details
 curl -s -X POST $URL -H 'Content-Type: application/json' -d '{"provider":"wayforpay","wfp":{
-  "orderDate":1700000000,"amount":"999.00","currency":"USD",
+  "orderDate":1700000000,"amount":"999.00","currency":"UAH",
   "productName":["Table"],"productPrice":["100.00"],"productCount":["2"]}}'
 
 # без provider → 400
@@ -175,15 +186,15 @@ curl -s -i -X OPTIONS $URL | grep -i '^HTTP\|access-control'
 
 1. Netlify → Environment variables, контекст **Production**: `WFP_MERCHANT_ACCOUNT`,
    `WFP_MERCHANT_DOMAIN`, `WFP_SECRET_KEY`, `WFP_SERVICE_URL`, `WFP_TEST_MODE` не `true`,
-   `BREVO_*`, `CORS_ALLOWED_ORIGIN` з усіма доменами, опційно `WFP_RETURN_URL` (разом з
-   `RAE_THANK_YOU_URL` і `RAE_PAYMENT_FAILED_URL`).
+   `BREVO_*`, `CORS_ALLOWED_ORIGIN` з усіма доменами, `WFP_RETURN_URL` (без нього
+   WFP не поверне покупця на «Дякуємо»).
 2. Контекст **Deploy Previews**: `WFP_TEST_MODE=true`, щоб прев'ю не ходили в live.
 3. **Не** задавати в проді `DEBUG_WFP_CALLBACK`.
 4. Кабінет WFP реального мерчанта:
    - домен збігається з `WFP_MERCHANT_DOMAIN` (в env без протоколу; якщо WFP відхилить
      підпис чи домен, спробувати з протоколом);
    - **email на сторінці оплати обов'язковий**, інакше колбек прийде без email і лист не піде;
-   - увімкнена валюта USD (`WFP_CURRENCY` і `ALLOWED_CURRENCIES` — лише USD).
+   - увімкнена валюта UAH (`WFP_CURRENCY` і `ALLOWED_CURRENCIES` — лише UAH).
 5. Деплой: push у `main` → Netlify деплоїть статику й функції. Змінні застосуються з цим деплоєм.
 6. Webflow: `src` скрипта = `https://rae-shop.netlify.app/app.js`.
 7. Пройти [prod-checklist.md](prod-checklist.md) → «Перевірка після деплою».

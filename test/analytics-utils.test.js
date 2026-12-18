@@ -212,7 +212,7 @@ describe("buildEventPlan", () => {
     expect(plan.ga4).toEqual({
       name: "add_to_cart",
       params: {
-        currency: "USD",
+        currency: "UAH",
         value: 1200,
         items: [{ item_id: "aria", item_name: "Aria", item_variant: "Black / Дуб / 45x60 CM", price: 1200, quantity: 1 }],
       },
@@ -220,7 +220,7 @@ describe("buildEventPlan", () => {
     expect(plan.meta).toEqual({
       name: "AddToCart",
       params: {
-        currency: "USD",
+        currency: "UAH",
         value: 1200,
         content_type: "product",
         content_ids: ["aria"],
@@ -276,8 +276,8 @@ describe("buildEventPlan", () => {
     expect(utils.buildEventPlan("add_to_cart", undefined)).toBeNull();
   });
 
-  it("валюта завжди USD, навіть якщо options.currency інша", () => {
-    expect(utils.buildEventPlan("add_to_cart", [ariaItem], { currency: "EUR" }).ga4.params.currency).toBe("USD");
+  it("валюта завжди UAH, навіть якщо options.currency інша", () => {
+    expect(utils.buildEventPlan("add_to_cart", [ariaItem], { currency: "USD" }).ga4.params.currency).toBe("UAH");
   });
 
   it("purchase: transaction_id і value із запису; без валідного order -> null", () => {
@@ -302,12 +302,12 @@ describe("очікувана покупка", () => {
     const record = utils.buildPendingPurchase({
       orderReference: "RAE_12345678",
       items: [ariaItem, { name: "", price: 5, cnt: 1 }, novaItem],
-      currency: "USD",
+      currency: "UAH",
       now: NOW,
     });
     expect(record.orderReference).toBe("RAE_12345678");
     expect(record.value).toBe(3200.5);
-    expect(record.currency).toBe("USD");
+    expect(record.currency).toBe("UAH");
     expect(record.savedAt).toBe(NOW);
     expect(record.items).toHaveLength(2);
     expect(record.items[0]).not.toHaveProperty("imgSrc");
@@ -315,7 +315,7 @@ describe("очікувана покупка", () => {
     expect(utils.buildPendingPurchase({ orderReference: "RAE_12345678", items: [], now: NOW })).toBeNull();
   });
 
-  const record = (ref, savedAt) => utils.buildPendingPurchase({ orderReference: ref, items: [ariaItem], currency: "USD", now: savedAt });
+  const record = (ref, savedAt) => utils.buildPendingPurchase({ orderReference: ref, items: [ariaItem], currency: "UAH", now: savedAt });
 
   it("isPendingFresh: TTL 1 доба, майбутнє — ні", () => {
     expect(utils.isPendingFresh(record("RAE_00000001", NOW - DAY + 1000), NOW)).toBe(true);
@@ -331,6 +331,16 @@ describe("очікувана покупка", () => {
     const good = record("RAE_00000001", NOW);
     const list = utils.parsePendingList(JSON.stringify([good, { orderReference: "bad", items: [], savedAt: 1 }, null, 5]));
     expect(list).toEqual([good]);
+  });
+
+  it("parsePendingList: USD і запис без currency відкидаються, UAH лишається", () => {
+    const uah = record("RAE_00000001", NOW);
+    const usd = { ...record("RAE_00000002", NOW), currency: "USD" };
+    const { currency, ...noCurrency } = record("RAE_00000003", NOW);
+    expect(utils.parsePendingList(JSON.stringify([usd]))).toEqual([]);
+    expect(utils.parsePendingList(JSON.stringify([noCurrency]))).toEqual([]);
+    expect(utils.parsePendingList(JSON.stringify([uah]))).toEqual([uah]);
+    expect(utils.parsePendingList(JSON.stringify([usd, uah, noCurrency]))).toEqual([uah]);
   });
 
   it("upsertPendingPurchase: заміна того самого order, обрізання до MAX, прострочені відкидаються", () => {
@@ -386,7 +396,7 @@ describe("decidePurchase", () => {
   const makeBase = () => ({
     hasMarker: true,
     search: "?order=RAE_12345678&status=approved",
-    pending: [utils.buildPendingPurchase({ orderReference: "RAE_12345678", items: [ariaItem], currency: "USD", now: NOW - 1000 })],
+    pending: [utils.buildPendingPurchase({ orderReference: "RAE_12345678", items: [ariaItem], currency: "UAH", now: NOW - 1000 })],
     sent: [],
     now: NOW,
   });
@@ -477,7 +487,7 @@ describe("межі значень", () => {
     const many = Array.from({ length: 250 }, (_, i) => ({ name: `P${i}`, price: 1, cnt: 1 }));
     expect(utils.normalizeLines(many)).toHaveLength(200);
     expect(utils.buildEventPlan("view_cart", many).ga4.params.items).toHaveLength(200);
-    const record = utils.buildPendingPurchase({ orderReference: "RAE_12345678", items: many, currency: "USD", now: NOW });
+    const record = utils.buildPendingPurchase({ orderReference: "RAE_12345678", items: many, currency: "UAH", now: NOW });
     expect(record.items).toHaveLength(200);
     expect(record.value).toBe(200);
   });
@@ -487,6 +497,11 @@ describe("межі значень", () => {
     expect(utils.buildEventPlan("add_to_cart", big)).toBeNull();
     const ok = [{ name: "Big", price: utils.MAX_PRICE, cnt: 10 }];
     expect(utils.buildEventPlan("add_to_cart", ok).ga4.params.value).toBe(10000000);
+  });
+
+  it("гривневі ціни столиків не відсікаються", () => {
+    const cart = [{ name: "Aria", price: 90000, cnt: 10 }, { name: "Nova", price: 21500.5, cnt: 2 }];
+    expect(utils.buildEventPlan("begin_checkout", cart).ga4.params.value).toBe(943001);
   });
 
   it("sumValue ніколи не повертає NaN/Infinity", () => {
@@ -522,7 +537,7 @@ describe("stripReturnParams", () => {
 
   it("decidePurchase працює зі збереженим оригінальним search (адресу вже очищено)", () => {
     const original = "?order=RAE_12345678&status=approved";
-    const record = utils.buildPendingPurchase({ orderReference: "RAE_12345678", items: [ariaItem], currency: "USD", now: NOW - 1000 });
+    const record = utils.buildPendingPurchase({ orderReference: "RAE_12345678", items: [ariaItem], currency: "UAH", now: NOW - 1000 });
     expect(utils.decidePurchase({ hasMarker: true, search: original, pending: [record], sent: [], now: NOW }).fire).toBe(true);
     expect(utils.decidePurchase({ hasMarker: true, search: utils.stripReturnParams(original), pending: [record], sent: [], now: NOW }).fire).toBe(false);
   });
