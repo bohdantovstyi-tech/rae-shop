@@ -3,6 +3,12 @@
 
 const BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
 
+// Єдиний вимикач листа покупцеві. За замовчуванням вимкнено: без ORDER_EMAIL_ENABLED=true
+// Brevo не викликається, навіть якщо BREVO_* задані. Як увімкнути — docs/brevo-and-blobs.md
+export function isOrderEmailEnabled(env = process.env) {
+  return String(env.ORDER_EMAIL_ENABLED ?? "").trim().toLowerCase() === "true";
+}
+
 export async function sendTransactionalEmail({ to, templateId, params, sender }) {
   const apiKey = process.env.BREVO_API_KEY;
   if (!apiKey) throw new Error("Missing BREVO_API_KEY env var");

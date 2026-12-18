@@ -5,7 +5,8 @@ Custom cart + checkout JS for the **Rae** (tables) **Webflow** site, loaded via
 rules (React, Radix, CSS modules, etc.) do **not** apply here.
 
 - Cart in `localStorage` (TTL 3 days); payment via **WayForPay** (Purchase, offline mode,
-  signed server-side only); confirmation email via **Brevo** exactly once (orders in Netlify Blobs).
+  signed server-side only); confirmation email via **Brevo** exactly once (orders in Netlify Blobs),
+  **off** unless `ORDER_EMAIL_ENABLED=true`.
 - Products have configs (color, material, height, radius) baked into one `productName` string by
   `composeProductName` (`public/app.js`); that string goes into the signature, Blobs and email.
 

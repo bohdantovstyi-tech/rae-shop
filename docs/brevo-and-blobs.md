@@ -1,5 +1,29 @@
 # Brevo і Netlify Blobs
 
+## Вимикач листа: `ORDER_EMAIL_ENABLED`
+
+**Зараз лист вимкнено** (рішення користувача, 2026-12-18): Brevo якийсь час не використовуємо. Код,
+шаблон параметрів і захист від дублів готові. Поки вимикач не `true`, колбек перевіряє підпис, пише в
+лог `WFP payment approved, order email is disabled` і відповідає WFP; Brevo і Blobs не чіпає.
+Значення `BREVO_*` самі по собі нічого не вмикають.
+
+**Увімкнути** (Netlify → сайт `rae-shop` → Environment variables, **лише контекст Production**, не All
+contexts і не Deploy Previews):
+0. Переконатися, що прод уже на живому мерчанті: `WFP_TEST_MODE` не `true`, live-змінні WFP задано.
+   Секрет sandbox публічний, тож із ним підроблений колбек надіслав би справжній лист Rae на чужу адресу
+   ([prod-checklist.md](prod-checklist.md), «Повторний аудит security»). Код цього не перевіряє.
+1. Один раз підготувати акаунт Brevo ([нижче](#налаштування-акаунту-brevo)) і задати `BREVO_API_KEY`,
+   `BREVO_ORDER_CONFIRMATION_TEMPLATE_ID`, за потреби `BREVO_SENDER_EMAIL` / `BREVO_SENDER_NAME`.
+2. `ORDER_EMAIL_ENABLED` = `true`.
+3. Deploys → Trigger deploy: нові значення діють лише після деплою.
+
+**Вимкнути:** `ORDER_EMAIL_ENABLED` = `false` (або видалити) і новий деплой. Ключі можна лишити.
+
+Ще про ввімкнення:
+- спершу дописати Brevo в політику конфіденційності ([analytics.md](analytics.md));
+- за оплаченими раніше замовленнями листи автоматично не підуть. Виняток: якщо WFP повторить колбек, поки
+  запис `pending` ще в сховищі (близько 7 днів), піде один лист.
+
 ## Лист-підтвердження (Brevo)
 
 Реалізація: `netlify/functions/utils/brevo.js`. Звичайний `fetch`, без SDK. Акаунт Brevo —
@@ -11,7 +35,7 @@
   використовує відправника з шаблону.
 - Немає `BREVO_API_KEY` / template ID / email отримувача або не-2xx відповідь → `throw`.
   `wfp-callback.js` ловить помилку, пише `Brevo order confirmation email failed` і все одно
-  повертає ACK. Поки змінних `BREVO_*` немає, лист просто не надсилається.
+  повертає ACK. Усе це — лише при `ORDER_EMAIL_ENABLED=true`.
 
 ### Параметри шаблону
 
@@ -66,7 +90,8 @@ store `orders`, ключ = `orderReference`.
 checkout.js          saveOrderWithUniqueReference (onlyIfNew, до 5 номерів)
                      → { status: "pending", productName[], productCount[], productPrice[],
                          amount, currency, createdAt }   metadata: { createdAt }
-wfp-callback.js      getOrder (+1 повтор через 2 с)
+wfp-callback.js      лист вимкнено → запис не читається, лишається pending до прибирання
+                     лист увімкнено → getOrder (+1 повтор через 2 с)
   Approved, pending, amount/currency = запису
                     → лист Brevo → markEmailSent → { status: "sent", sentAt }   (товари стираються)
   Approved, sent    → "order already processed, skipping email"
@@ -105,7 +130,7 @@ Approved-колбек із валідним sandbox-підписом і шле �
 `http://localhost:8888/.netlify/functions/wfp-callback` двічі з паузою.
 
 ```bash
-# запущено npm run dev, у .env WFP_TEST_MODE=true і робочі BREVO_*, перед цим був checkout
+# запущено npm run dev, у .env WFP_TEST_MODE=true, ORDER_EMAIL_ENABLED=true і робочі BREVO_*, перед цим був checkout
 node scripts/replay-callback.js --email you@example.com [--order RAE_12345678] [--pause 60]
 ```
 
@@ -123,6 +148,7 @@ node scripts/replay-callback.js --email you@example.com [--order RAE_12345678] [
 | Збіг номера замовлення | warn `Order reference collision, generating a new one` |
 | Сховище недоступне в checkout | error `Order store write failed (checkout), continuing without it` |
 | Невалідний підпис або формат полів | warn `WFP callback signature mismatch` (`orderReference`, `transactionStatus` обрізані до 64, `signaturePresent`, `invalidFields`; підписів у лозі немає) |
+| Оплачено, лист вимкнено | `WFP payment approved, order email is disabled` |
 | Лист надіслано | `Brevo order confirmation email sent` + `messageId` |
 | Повторний колбек | `order already processed, skipping email` |
 | Немає email у колбеку | warn `no customer email in payload, skipping Brevo confirmation` |

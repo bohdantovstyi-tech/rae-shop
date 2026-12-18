@@ -42,14 +42,11 @@
 
 ## 0. Блокери
 
-- [ ] **Листи Brevo на паузі (рішення замовника, 2026-12-11).** Бізнес поки не використовує
-  розсилку Brevo. Перед продом поставити на паузу ту частину колбеку, що обробляє оплачене
-  замовлення й шле лист (`handleApprovedPayment` у `wfp-callback.js`): явний вимикач (напр. env
-  `ORDER_EMAIL_ENABLED`, за замовчуванням вимкнено) замість покладатися на порожні `BREVO_*`.
-  Колбек і далі **завжди** повертає ACK WFP і перевіряє підпис; оплата не залежить від листа.
-  Поки пауза — пункти про Brevo нижче (доступи, «рівно один раз», розділ 3 Brevo, перевірки
-  після деплою про лист) і знахідка про ретранслятор листів у тестових середовищах неактуальні
-  для запуску; повернутись до них, коли розсилку увімкнуть.
+- [x] **Листи Brevo на паузі** (2026-12-18): вимикач `ORDER_EMAIL_ENABLED`, за замовчуванням вимкнено
+  ([brevo-and-blobs.md](brevo-and-blobs.md#вимикач-листа-order_email_enabled)). Поки пауза — пункти про
+  Brevo нижче (доступи, «рівно один раз», розділ 3 Brevo, перевірки після деплою про лист) і знахідка
+  про ретранслятор листів у тестових середовищах неактуальні для запуску; повернутись до них, коли
+  розсилку вмикатимуть.
 
 - [ ] **Серверна перевірка цін — блокер проду з реальними платежами.** Ціна приходить з браузера
   (localStorage, з `data-price`), а `validate-wfp.js` звіряє лише внутрішню узгодженість
@@ -66,7 +63,7 @@
 
 - [ ] **Доступи до Brevo-акаунту клієнта Rae** (`BREVO_API_KEY`,
   `BREVO_ORDER_CONFIRMATION_TEMPLATE_ID`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME`). Код готовий
-  і без них: лист не надсилається, помилка логується, ACK для WFP повертається.
+  і без них: лист вимкнено вимикачем `ORDER_EMAIL_ENABLED`.
 
 - [x] **Валюта: UAH** (рішення замовника, 2026-12-18; до того був USD). `WFP_CURRENCY = "UAH"` у
   `public/app.js`, `ANALYTICS_CURRENCY` у `public/analytics.js`, `ALLOWED_CURRENCIES = ["UAH"]` у
@@ -120,7 +117,8 @@
 - [ ] `CORS_ALLOWED_ORIGIN` — усі домени Webflow-сайту через кому (staging `webflow.io` + прод
       з `www` і без: `https://www.raebytovstyi.com`, `https://raebytovstyi.com`)
 - [x] `WFP_RETURN_URL` = `https://rae-shop.netlify.app/.netlify/functions/wfp-return` (розділ 6)
-- [ ] `BREVO_API_KEY`, `BREVO_ORDER_CONFIRMATION_TEMPLATE_ID`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME`
+- [ ] *(лише коли вмикаємо лист)* `BREVO_API_KEY`, `BREVO_ORDER_CONFIRMATION_TEMPLATE_ID`, `BREVO_SENDER_EMAIL`,
+      `BREVO_SENDER_NAME`, `ORDER_EMAIL_ENABLED=true`
 - [ ] `DEBUG_WFP_CALLBACK` **не** задано
 - [ ] `WFP_TEST_SECRET_KEY` у Production не потрібен
 
@@ -262,6 +260,7 @@
    не `true`. У логах checkout немає `sandbox defaults in use` і `Missing WFP env vars`.
 3. [ ] Deploy Previews: `WFP_TEST_MODE=true`.
 4. [ ] Реальна оплата на мінімальну суму з живого сайту, на власний email.
+   Пункти 5–7 про лист — лише коли `ORDER_EMAIL_ENABLED=true`; інакше в лозі `order email is disabled`.
 5. [ ] Netlify → Functions → `wfp-callback`: є `Brevo order confirmation email sent`, немає
    `signature mismatch`.
 6. [ ] Лист прийшов: номер `RAE_…`, товари з конфігураціями, сума й валюта, отримувач коректні.

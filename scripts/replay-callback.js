@@ -12,7 +12,8 @@
 // Очікування: перший колбек — "Brevo order confirmation email sent", другий —
 // "order already processed, skipping email". Лист приходить один.
 //
-// Передумови: запущено `npm run dev`, у .env WFP_TEST_MODE=true і робочі BREVO_* (без них
+// Передумови: запущено `npm run dev`, у .env WFP_TEST_MODE=true, ORDER_EMAIL_ENABLED=true (без нього
+// листа немає взагалі) і робочі BREVO_* (без них
 // лист падає, позначка sent не ставиться, і другий колбек знову спробує надіслати лист),
 // перед цим зроблено хоча б один checkout (щоб у сховищі був запис).
 //
