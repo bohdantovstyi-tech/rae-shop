@@ -416,16 +416,35 @@ describe("decidePurchase", () => {
   });
 });
 
-describe("isBannerDismissed", () => {
-  it("закрито менше 12 місяців тому -> true", () => {
-    expect(utils.isBannerDismissed(String(NOW - 30 * DAY), NOW)).toBe(true);
-    expect(utils.isBannerDismissed(String(NOW - 364 * DAY), NOW)).toBe(true);
+describe("hasValidConsent", () => {
+  it("чинна згода (менше 12 місяців тому, у т.ч. щойно) -> true", () => {
+    expect(utils.hasValidConsent(String(NOW - 30 * DAY), NOW)).toBe(true);
+    expect(utils.hasValidConsent(String(NOW - 364 * DAY), NOW)).toBe(true);
+    expect(utils.hasValidConsent(String(NOW), NOW)).toBe(true);
   });
-  it("старше 12 місяців, сміття, майбутнє, порожнє -> false", () => {
-    expect(utils.isBannerDismissed(String(NOW - 366 * DAY), NOW)).toBe(false);
-    expect(utils.isBannerDismissed("abc", NOW)).toBe(false);
-    expect(utils.isBannerDismissed(null, NOW)).toBe(false);
-    expect(utils.isBannerDismissed(String(NOW + DAY), NOW)).toBe(false);
+  it("протермінована (від 365 діб) -> false", () => {
+    expect(utils.hasValidConsent(String(NOW - 365 * DAY), NOW)).toBe(false);
+    expect(utils.hasValidConsent(String(NOW - 366 * DAY), NOW)).toBe(false);
+  });
+  it("майбутня мітка -> false", () => {
+    expect(utils.hasValidConsent(String(NOW + DAY), NOW)).toBe(false);
+  });
+  it("порожнє, null, \"0\", сміття -> false", () => {
+    expect(utils.hasValidConsent(null, NOW)).toBe(false);
+    expect(utils.hasValidConsent(undefined, NOW)).toBe(false);
+    expect(utils.hasValidConsent("", NOW)).toBe(false);
+    expect(utils.hasValidConsent("0", NOW)).toBe(false);
+    expect(utils.hasValidConsent("-5", NOW)).toBe(false);
+    expect(utils.hasValidConsent("abc", NOW)).toBe(false);
+    expect(utils.hasValidConsent("Infinity", NOW)).toBe(false);
+    expect(utils.hasValidConsent("{}", NOW)).toBe(false);
+    expect(utils.hasValidConsent({}, NOW)).toBe(false);
+  });
+  it("контракт: ключ, подія, термін", () => {
+    expect(utils.CONSENT_KEY).toBe("rae_cookie_consent");
+    expect(utils.CONSENT_EVENT).toBe("rae:cookie-consent");
+    expect(utils.CONSENT_TTL_MS).toBe(365 * DAY);
+    expect(utils.isBannerDismissed).toBeUndefined();
   });
 });
 

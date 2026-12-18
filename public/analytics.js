@@ -3,8 +3,11 @@
 // Підключається окремим <script src=".../analytics.js"></script> у Head Webflow — РАНІШЕ за app.js
 // (app.js у footer). Збірки немає: файл іде в браузер як є (без import/export/process.env).
 //
-// Поки ANALYTICS_CONFIG.enabled === false: нуль запитів до сторонніх сервісів, нуль кук, нуль
-// записів у localStorage; window.RaeAnalytics існує, але всі методи — тихий no-op.
+// Сервіси вантажаться ЛИШЕ після згоди: людина натискає «Погодитись» (#cookie-btn) у кукі-банері.
+// Банером керує окремий скрипт у Webflow Custom code; контракт із ним — ключ localStorage
+// rae_cookie_consent (мітка часу згоди) і подія window "rae:cookie-consent" (docs/analytics.md, «Згода»).
+// До згоди (і поки ANALYTICS_CONFIG.enabled === false): нуль запитів до сторонніх сервісів, нуль кук,
+// нуль записів аналітики в localStorage; window.RaeAnalytics існує, але всі методи — тихий no-op.
 // Докладніше й чекліст активації — docs/analytics.md.
 //
 // Назовні: window.RaeAnalytics (публічний API для app.js) і window.RaeAnalyticsUtils
@@ -19,8 +22,8 @@
 // Етап 1 — лише Clarity: enabled: true + clarityProjectId. Пізніше — просто вписати ga4MeasurementId
 // і/або metaPixelId (усе інше для них уже готове). Деталі — docs/analytics.md, «Чекліст активації».
 const ANALYTICS_CONFIG = {
-  enabled: false,        // головний вимикач: false -> жодного мережевого запиту й жодної куки
-  clarityProjectId: "",  // Microsoft Clarity: Settings -> Overview -> Project ID. Порожньо -> не вантажиться
+  enabled: true,         // головний вимикач: false -> жодного мережевого запиту й жодної куки
+  clarityProjectId: "ztgmn6spvb", // Microsoft Clarity: Settings -> Overview -> Project ID. Порожньо -> не вантажиться
   ga4MeasurementId: "",  // GA4: Admin -> Data streams -> Measurement ID, "G-XXXXXXXXXX". Порожньо -> не вантажиться
   metaPixelId: "",       // Meta: Events Manager -> Data sources -> Pixel ID (лише цифри). Порожньо -> не вантажиться
 };
@@ -38,19 +41,17 @@ const ORDER_REFERENCE_PATTERN = /^RAE_\d{8}$/;
 
 const PENDING_PURCHASE_KEY = "rae_pending_purchase";
 const SENT_ORDERS_KEY = "rae_analytics_sent_orders";
-const BANNER_DISMISSED_KEY = "rae_cookie_banner_closed";
+const CONSENT_KEY = "rae_cookie_consent";      // мітка часу (мс) згоди; пише скрипт банера в Webflow
+const CONSENT_EVENT = "rae:cookie-consent";    // подія на window одразу після кліку «Погодитись»
 const DEBUG_STORAGE_KEY = "rae_analytics_debug";
 const DEBUG_QUERY_PARAM = "rae_analytics_debug";
 
 const PENDING_PURCHASE_TTL_MS = 24 * 60 * 60 * 1000; // 1 доба
 const PENDING_PURCHASE_MAX = 5;                       // спроби оформлення, що ще чекають оплати
 const SENT_ORDERS_MAX = 20;                           // скільки відправлених покупок пам'ятаємо для дедупу
-const BANNER_TTL_MS = 365 * 24 * 60 * 60 * 1000;      // 12 місяців
+const CONSENT_TTL_MS = 365 * 24 * 60 * 60 * 1000;     // згода діє 12 місяців (як у скрипті банера)
 
-const BANNER_SELECTOR = "[data-rae-cookie-banner]";
-const BANNER_CLOSE_SELECTOR = "[data-rae-cookie-banner-close]";
 const THANK_YOU_SELECTOR = "[data-rae-thank-you]";
-const BANNER_VISIBLE_CLASS = "is-visible";
 
 // Межі «розумних» значень: усе, що поза ними, — сміття з localStorage/підміна, у сервіси не йде.
 const MAX_PRICE = 1000000;       // ціна одиниці, USD (столики коштують сотні/тисячі)
@@ -410,12 +411,14 @@ function decidePurchase({ hasMarker, search, pending, sent, now }) {
   return { fire: true, reason: "ok", record };
 }
 
-// ---- банер ----
+// ---- згода ----
 
-// Банер закрито, якщо збережена мітка часу є й їй менше 12 місяців (з майбутнього — ні).
-function isBannerDismissed(raw, now) {
-  const dismissedAt = toSafeNumber(raw);
-  return dismissedAt > 0 && dismissedAt <= now && now - dismissedAt < BANNER_TTL_MS;
+// Згода чинна, якщо збережена мітка часу додатна, не з майбутнього і їй менше 12 місяців.
+// Порожнє, "0", сміття, об'єкти -> false. Той самий критерій, що в скрипті банера (Webflow).
+function hasValidConsent(raw, now) {
+  const givenAt = toSafeNumber(raw);
+  const age = now - givenAt;
+  return givenAt > 0 && age >= 0 && age < CONSENT_TTL_MS;
 }
 
 // ---- дебаг ----
@@ -434,11 +437,12 @@ window.RaeAnalyticsUtils = Object.freeze({
   ANALYTICS_CURRENCY,
   PENDING_PURCHASE_KEY,
   SENT_ORDERS_KEY,
-  BANNER_DISMISSED_KEY,
+  CONSENT_KEY,
+  CONSENT_EVENT,
   PENDING_PURCHASE_TTL_MS,
   PENDING_PURCHASE_MAX,
   SENT_ORDERS_MAX,
-  BANNER_TTL_MS,
+  CONSENT_TTL_MS,
   MAX_PRICE,
   MAX_QUANTITY,
   MAX_ITEMS,
@@ -470,7 +474,7 @@ window.RaeAnalyticsUtils = Object.freeze({
   parseReturnParams,
   stripReturnParams,
   decidePurchase,
-  isBannerDismissed,
+  hasValidConsent,
   isDebugEnabled,
 });
 
@@ -491,14 +495,16 @@ const overrideAllowed = isOverrideAllowedHost(window.location.hostname, window.l
 const config = resolveConfig(ANALYTICS_CONFIG, overrideAllowed ? window.RAE_ANALYTICS_CONFIG : undefined);
 
 if (!config.enabled) {
-  // Вимкнено: жодних запитів, кук, записів у сховище, слухачів. Лише порожній API.
+  // Вимкнено: жодних запитів, кук, записів у сховище, слухачів (навіть події згоди). Лише порожній API.
   window.RaeAnalytics = inertApi;
   return;
 }
 
 // ---- параметри повернення (order, status): забираємо з адреси ДО ініціалізації сервісів ----
 // Інакше номер замовлення потрапив би в page_location GA4, Meta PageView і URL сесії Clarity.
-// Значення лишаються в замиканні; інші query-параметри й hash не чіпаємо. Лише при enabled:true.
+// Робимо на старті незалежно від згоди: людина може погодитись уже на цій сторінці, і до того
+// моменту номера в адресі бути не має. Значення лишаються в замиканні; інші query-параметри
+// й hash не чіпаємо. Лише при enabled:true.
 const returnSearch = window.location.search;
 (function stripReturnParamsFromUrl() {
   try {
@@ -561,9 +567,8 @@ function initGa4(measurementId) {
   window.dataLayer = window.dataLayer || [];
   // gtag ОБОВ'ЯЗКОВО пушить об'єкт arguments (не масив) — так вимагає gtag.js
   window.gtag = window.gtag || function gtag() { window.dataLayer.push(arguments); };
-  // Згода надається автоматично (рішення бізнесу: Україна, без кліка). Consent Mode v2 параметри
-  // виставляємо явно: тег поводиться передбачувано, а коли з'явиться механіка згоди — змінити
-  // тут 'granted' на 'denied' і викликати gtag('consent','update',…) після кліка.
+  // Тег вантажиться лише після того, як людина погодилась у банері, тож Consent Mode v2 тут
+  // 'granted' (виставляємо явно, щоб поведінка тега була передбачуваною).
   window.gtag("consent", "default", {
     ad_storage: "granted",
     analytics_storage: "granted",
@@ -601,12 +606,13 @@ function initClarity(projectId) {
     (window.clarity.q = window.clarity.q || []).push(arguments);
   };
   appendScript(`https://www.clarity.ms/tag/${projectId}`);
-  // З жовтня 2025 Clarity вимагає сигнал згоди для ЄЕЗ/UK/CH. Згода автоматична -> granted.
+  // З жовтня 2025 Clarity вимагає сигнал згоди для ЄЕЗ/UK/CH. Тег вантажиться лише після згоди -> granted.
   // Регістр «ad_Storage»/«analytics_Storage» — саме як у документації Clarity.
   window.clarity("consentv2", { ad_Storage: "granted", analytics_Storage: "granted" });
 }
 
 const active = { ga4: false, meta: false, clarity: false };
+let activated = false; // true лише після згоди й запуску сервісів
 
 function safeInit(name, id, init) {
   if (!id) return;
@@ -617,10 +623,25 @@ function safeInit(name, id, init) {
     console.warn(`[RaeAnalytics] ${name}: помилка ініціалізації`, err);
   }
 }
-safeInit("ga4", config.ga4Id, initGa4);
-safeInit("meta", config.metaPixelId, initMetaPixel);
-safeInit("clarity", config.clarityId, initClarity);
-debugLog("ініціалізовано", { ...active });
+
+// Запуск сервісів і обробка сторінки «Дякуємо». Рівно один раз: повторні виклики (кілька подій згоди,
+// чинна згода + подія) нічого не роблять.
+function activate() {
+  if (activated) return;
+  activated = true;
+  safeInit("ga4", config.ga4Id, initGa4);
+  safeInit("meta", config.metaPixelId, initMetaPixel);
+  safeInit("clarity", config.clarityId, initClarity);
+  debugLog("ініціалізовано", { ...active });
+  whenDomReady(() => {
+    try { handleThankYouPage(); } catch (err) { console.warn("[RaeAnalytics] purchase", err); }
+  });
+}
+
+function whenDomReady(callback) {
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", callback, { once: true });
+  else callback();
+}
 
 // ---- відправка подій ----
 function dispatchPlan(plan) {
@@ -638,6 +659,7 @@ function dispatchPlan(plan) {
 // track(eventName, items, options): items — позиції кошика (або їх копії з потрібним cnt).
 // Ніколи не кидає виняток: аналітика не має ламати кошик.
 function track(eventName, items, options) {
+  if (!activated) return false; // до згоди нічого не шлемо й не буферизуємо
   try {
     const plan = buildEventPlan(eventName, items, options || {});
     if (!plan) {
@@ -655,6 +677,7 @@ function track(eventName, items, options) {
 
 // Зберегти очікувану покупку перед редіректом на оплату. Повертає true, якщо записано.
 function rememberPendingPurchase(orderReference, items, currency) {
+  if (!activated) return false; // до згоди нічого не пишемо в localStorage
   try {
     const now = Date.now();
     const record = buildPendingPurchase({ orderReference, items, currency, now });
@@ -672,7 +695,7 @@ function rememberPendingPurchase(orderReference, items, currency) {
 }
 
 window.RaeAnalytics = Object.freeze({
-  isEnabled: () => true,
+  isEnabled: () => activated,
   track,
   rememberPendingPurchase,
 });
@@ -703,58 +726,13 @@ function handleThankYouPage() {
   });
 }
 
-// ---- кукі-банер (лише інформує; кнопка закриває) ----
-function setupCookieBanner() {
-  const banner = document.querySelector(BANNER_SELECTOR);
-  if (!banner) return;
-  if (isBannerDismissed(readStorage(BANNER_DISMISSED_KEY), Date.now())) return;
-
-  // Webflow ховає банер через display:none. Клас is-visible — для стилів у Designer; якщо
-  // клас display не повертає (computed лишився none) — ставимо inline display (data-rae-cookie-banner-display
-  // або block). Так працює навіть без app.css.
-  banner.classList.add(BANNER_VISIBLE_CLASS);
-  banner.removeAttribute("aria-hidden");
-  banner.removeAttribute("hidden");
-  if (window.getComputedStyle(banner).display === "none") {
-    banner.style.display = banner.getAttribute("data-rae-cookie-banner-display") || "block";
-  }
-
-  function closeBanner() {
-    banner.classList.remove(BANNER_VISIBLE_CLASS);
-    banner.style.display = "none";
-    banner.setAttribute("aria-hidden", "true");
-    writeStorage(BANNER_DISMISSED_KEY, String(Date.now()));
-  }
-
-  const closeElement = banner.querySelector(BANNER_CLOSE_SELECTOR);
-  if (!closeElement) return;
-  if (closeElement.tagName !== "BUTTON") {
-    closeElement.setAttribute("role", "button");
-    closeElement.setAttribute("tabindex", "0");
-  }
-  closeElement.addEventListener("click", (e) => {
-    // це посилання -> без переходу
-    if (closeElement.tagName === "A") e.preventDefault();
-    closeBanner();
-  });
-  closeElement.addEventListener("keydown", (e) => {
-    if (closeElement.tagName === "BUTTON") return; // нативна кнопка сама реагує на Enter/Space
-    const isSpace = e.key === " " || e.key === "Spacebar";
-    const isEnter = e.key === "Enter";
-    if (!isSpace && !isEnter) return;
-    // <a href> на Enter спрацьовує нативно (click) — не дублюємо; Space лінк не обробляє
-    if (isEnter && closeElement.tagName === "A" && closeElement.hasAttribute("href")) return;
-    e.preventDefault(); // Space не скролить сторінку
-    if (e.repeat) return;
-    closeElement.click();
-  });
+// ---- згода: єдине джерело — банер у Webflow (#cookie-btn) ----
+// Чинна згода в сховищі -> запуск одразу (синхронно). Інакше чекаємо подію «rae:cookie-consent»
+// (її скрипт банера шле одразу після кліку, навіть якщо localStorage недоступний) і запускаємось
+// на цій же сторінці без перезавантаження. Старий ключ rae_cookie_banner_closed — не згода, ігнорується.
+if (hasValidConsent(readStorage(CONSENT_KEY), Date.now())) {
+  activate();
+} else {
+  window.addEventListener(CONSENT_EVENT, activate, { once: true });
 }
-
-function onDomReady() {
-  try { setupCookieBanner(); } catch (err) { console.warn("[RaeAnalytics] банер", err); }
-  try { handleThankYouPage(); } catch (err) { console.warn("[RaeAnalytics] purchase", err); }
-}
-
-if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", onDomReady, { once: true });
-else onDomReady();
 })();

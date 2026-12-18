@@ -5,7 +5,8 @@
 
 ## Наступний крок
 
-Аналітика готова, чекає активації: ID від клієнта, сторінки Webflow «Дякуємо» (`data-rae-thank-you`)
+Clarity ввімкнено в коді; запуск: push/PR → деплой → тег `analytics.js` у Head Webflow → publish.
+Для події `purchase` ще потрібні сторінки Webflow «Дякуємо» (`data-rae-thank-you`)
 і «Оплата не пройшла», env `WFP_RETURN_URL`/`RAE_THANK_YOU_URL`/`RAE_PAYMENT_FAILED_URL`,
 звірка полів returnUrl на sandbox-оплаті через тунель (prod-checklist, розділ 6). Далі — як раніше:
 Вибрати задачу з [prod-checklist.md](prod-checklist.md): блокер проду **серверна
@@ -24,12 +25,24 @@ _Немає._
 
 ## Зроблено
 
-- **2026-12-18** — Кукі-банер: скрипт у Webflow Custom code (Footer) показує `#cookie-banner`, клік по
+- **2026-12-18** — Аналітика **лише за згодою** (рішення користувача): Clarity вантажиться тільки після кліку
+  «Погодитись» (`#cookie-btn`). Контракт банер ↔ `analytics.js`: `localStorage.rae_cookie_consent` (365 діб) +
+  подія `rae:cookie-consent`; старий `rae_cookie_banner_closed` згодою не є. Власний банер з `analytics.js`
+  прибрано. Вписано Clarity ID `ztgmn6spvb`, `enabled: true`; GA4 і Meta порожні. Скрипт банера (Footer) і
+  політика (розділ 5 та пов'язані пункти) збережені у Webflow. tester: PASS (повна, коло 1).
+  **Чекає:** push/PR → деплой, тег `analytics.js` у Head Webflow, publish, перевірка в Clarity.
+
+- **2026-12-18** — Webflow `/privacy-policy`: у rich text замість скопійованого тексту про повернення —
+  політика конфіденційності (11 розділів: замовлення, форма «Консультація», Clarity із записами сесій і
+  тепловими картами, cookie, відмова, права). Описує лише Clarity. Вигляд перевірено підстановкою фрагмента на
+  `/returns-and-exchanges` (375/1440). **Чекає:** publish, перевірка юристом, e-mail у футері.
+
+- **2026-12-18** — *(замінено записом про згоду вище)* Кукі-банер: скрипт у Webflow Custom code (Footer) показує `#cookie-banner`, клік по
   `#cookie-btn` ховає його на 12 місяців (`rae_cookie_banner_closed`). Перевірено техлідом на сторінках
   staging з підстановкою скрипта (375/1440: показ, закриття, reload, інша сторінка, термін, Enter).
   Збережено у Webflow, **чекає publish**.
 
-- **2026-12-15** — Основа аналітики **Clarity + GA4 + Meta Pixel**, вимкнена (`enabled:false` у
+- **2026-12-15** — *(автоматичне ввімкнення й `data-rae-cookie-banner` замінено 2026-12-18, див. запис про згоду)* Основа аналітики **Clarity + GA4 + Meta Pixel**, вимкнена (`enabled:false` у
   `public/analytics.js`); запуск — 3 ID + `true` + тег у Head Webflow (чекліст у
   [analytics.md](analytics.md)). Аналітика вмикається автоматично без механіки згоди (рішення
   користувача), банер `data-rae-cookie-banner` лише інформує. Події кошика з `app.js` (view_item,

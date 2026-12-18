@@ -289,26 +289,28 @@ Webflow-елементи нижче — звичайні `div` без ролі, 
 - **Порожній глобальний кошик** (`#cart-global-main`): посилання `.checkout-button-empty` ховається правилом `app.css` (`display:none`, ми вже в каталозі); у `#cart-product-main` лишається. Фокусованих елементів у ньому нема — закриття Esc.
 - Нова кнопка кошика → додати її селектор у `KEYBOARD_BUTTON_SELECTOR` (`app.js`) і `makeButton(...)`, а в `app.css` — у блок `:focus-visible`.
 
-## Аналітика: кукі-банер і сторінка «Дякуємо» (`public/analytics.js`)
+## Аналітика: кукі-банер (згода) і сторінка «Дякуємо» (`public/analytics.js`)
 
-Це хуки **`analytics.js`**, а не `app.js` (скрипт у Head Webflow, раніше за `app.js`). Поки
-`ANALYTICS_CONFIG.enabled === false`, нічого з нижченаведеного не чіпається. Опис — [analytics.md](analytics.md).
+Це хуки **`analytics.js`** і скрипта банера, а не `app.js` (`analytics.js` — у Head Webflow, раніше за
+`app.js`). Поки `ANALYTICS_CONFIG.enabled === false`, `analytics.js` нічого з нижченаведеного не чіпає. Опис — [analytics.md](analytics.md).
 
 | Хук | Призначення |
 |---|---|
-| `[data-rae-cookie-banner]` | Кукі-банер (лише інформує). У Webflow **прихований за замовчуванням** (`display:none`). Скрипт при `enabled:true` і поки банер не закривали: додає клас `is-visible`, прибирає `aria-hidden`/`hidden`, а якщо computed `display` усе ще `none` — ставить inline `display` (значення з `data-rae-cookie-banner-display`, інакше `block`; для flex-банера задай `data-rae-cookie-banner-display="flex"` або стилізуй `.is-visible` у Designer). Тобто `app.css` не потрібен |
-| `[data-rae-cookie-banner-close]` | Кнопка закриття **всередині** банера. Клік ховає банер (`display:none`, `aria-hidden="true"`, знімає `is-visible`) і пише `rae_cookie_banner_closed` у localStorage на 12 місяців. Не-`button` отримує `role="button"` і `tabindex="0"`, Enter/Space = клік (`<a href>`: Enter нативний, `preventDefault` на кліку). Кнопки «Відхилити» немає — рішення бізнесу |
+| `#cookie-banner` | Кукі-банер (клас `.cookie`). У Webflow **прихований за замовчуванням** (`display:none`). Показує його скрипт у Webflow Custom code (Footer, блок «Cookie banner»): `display:block`, поки немає чинної згоди. **Не** `analytics.js` |
+| `#cookie-btn` | Кнопка «Погодитись» всередині банера (це `div`: скрипт додає `role="button"`, `tabindex="0"`, Enter/Space = клік). Клік ховає банер, пише `localStorage.rae_cookie_consent` (мітка часу, мс) і шле подію `rae:cookie-consent` на `window`. Кнопки закриття/«Відхилити» немає — банер видно, доки людина не погодиться |
 | `[data-rae-thank-you]` | Маркер сторінки «Дякуємо» (довільний елемент, напр. секція). Без нього `purchase` не стріляє. Ставиться **лише** на сторінку успішної оплати, не на сторінку «Оплата не пройшла» |
 
-**Фактичний банер на сайті (з 2026-12-18)** працює не через ці атрибути, а через окремий скрипт у
-Webflow: Site settings → Custom code → **Footer code**, блок «Cookie banner». Хуки — `#cookie-banner`
-(клас `.cookie`, `display:none` у Designer) і `#cookie-btn` (це `div`: скрипт додає `role`, `tabindex`,
-Enter/Space). Показує банер (`display:block`), поки його не закрили; ключ і термін ті самі —
-`rae_cookie_banner_closed`, 12 місяців. Від `analytics.js` і `enabled` не залежить. Атрибути
-`data-rae-cookie-banner*` лишаються запасним варіантом — на `#cookie-banner` їх не вішати.
+**Контракт банер ↔ `analytics.js`.** `analytics.js` власної логіки банера не має (атрибутів
+`data-rae-cookie-banner*` більше немає) і лише читає згоду: `rae_cookie_consent` чинний, якщо
+`0 < вік < 365 діб` (`RaeAnalyticsUtils.hasValidConsent`), або слухає подію `rae:cookie-consent`
+(шлеться одразу після кліку, навіть якщо localStorage недоступний). Ключ, термін і назва події
+дублюються в скрипті банера (Webflow) і в `analytics.js` — міняти лише разом. Старий ключ
+`rae_cookie_banner_closed` (клік «Зрозуміло») згодою не є й ігнорується. Копія скрипта банера —
+у `test/local-preview.html` і `test/analytics-preview.html`.
 
-Відсутність банера/кнопки — не помилка (нічого не відбувається). Ключі localStorage аналітики:
-`rae_cookie_banner_closed`, `rae_pending_purchase`, `rae_analytics_sent_orders`, `rae_analytics_debug`.
+Відсутність банера/кнопки — не помилка (аналітика просто не стартує без згоди). Ключі localStorage
+аналітики: `rae_cookie_consent`, `rae_pending_purchase`, `rae_analytics_sent_orders`, `rae_analytics_debug`.
+Крім `rae_cookie_consent` і `rae_analytics_debug`, вони пишуться лише після згоди.
 
 Хуки `app.js` для аналітики нових класів не додають: `view_item` шукає `.product` + радіо
 `input[name="product-color"|"product-material"]` у `[data-item="product-wrapper"]` (або єдиний `.product`
