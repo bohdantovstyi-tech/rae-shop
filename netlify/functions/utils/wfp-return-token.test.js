@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildCheckStatusRequest } from "./wfp-check-status.js";
 import { WFP_SANDBOX } from "./wfp-config.js";
 import { hmacMd5Hex } from "./wfp-signature.js";
-import { buildSignedReturnUrl, createReturnParam, verifyReturnParam } from "./wfp-return-token.js";
+import { buildSignedReturnUrl, createReturnParam, readReturnParam, verifyReturnParam } from "./wfp-return-token.js";
 
 const SECRET = WFP_SANDBOX.secretKey;
 const REFERENCE = "RAE_12345678";
@@ -54,13 +54,22 @@ describe("токен повернення", () => {
 });
 
 describe("buildSignedReturnUrl", () => {
-  it("додає r, зберігаючи наявний query", () => {
-    expect(buildSignedReturnUrl(RETURN_URL, REFERENCE, SECRET)).toBe(
-      `${RETURN_URL}?r=${createReturnParam(REFERENCE, SECRET)}`
-    );
-    const url = new URL(buildSignedReturnUrl(`${RETURN_URL}?a=1&b=2`, REFERENCE, SECRET));
-    expect([url.searchParams.get("a"), url.searchParams.get("b")]).toEqual(["1", "2"]);
-    expect(verifyReturnParam(url.searchParams.get("r"), SECRET).orderReference).toBe(REFERENCE);
+  const param = createReturnParam(REFERENCE, SECRET);
+
+  it("додає токен у шлях, не в query; наявний query і зайвий слеш не заважають", () => {
+    expect(buildSignedReturnUrl(RETURN_URL, REFERENCE, SECRET)).toBe(`${RETURN_URL}/${param}`);
+    expect(buildSignedReturnUrl(`${RETURN_URL}/?a=1`, REFERENCE, SECRET)).toBe(`${RETURN_URL}/${param}?a=1`);
+  });
+
+  it("readReturnParam читає токен зі шляху, далі зі старого ?r=", () => {
+    const path = new URL(buildSignedReturnUrl(RETURN_URL, REFERENCE, SECRET)).pathname;
+    expect(readReturnParam({ path })).toBe(param);
+    expect(readReturnParam({ path: `${path}/`, queryStringParameters: { r: "other" } })).toBe(param);
+    const base = "/.netlify/functions/wfp-return";
+    expect(readReturnParam({ path: base, queryStringParameters: { r: param } })).toBe(param);
+    for (const event of [undefined, {}, { path: base, queryStringParameters: null }, { path: `${base}/` }]) {
+      expect(readReturnParam(event)).toBeUndefined();
+    }
   });
 
   it("порожній env → порожньо; не URL → як є, без винятку", () => {

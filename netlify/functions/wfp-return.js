@@ -3,7 +3,7 @@
 //
 // Статична сторінка Webflow не прийме POST, яким WFP повертає покупця, і не знає статусу, тому:
 // 1) якщо в тілі POST є дані з валідним підписом — беремо статус із них;
-// 2) інакше (POST без придатних полів, GET) — якщо checkout підписав номер у ?r=…, питаємо
+// 2) інакше (POST без придатних полів, GET) — якщо checkout підписав номер у шляху returnUrl, питаємо
 //    статус у WFP (CHECK_STATUS). Без валідного токена WFP не турбуємо;
 // 3) відповідаємо 303 See Other: підтверджена відмова → головна без повідомлень, усе інше →
 //    «Дякуємо» (статус невідомий — без параметрів). Корінь сайту — utils/site-origin.js.
@@ -25,7 +25,7 @@ import {
   verifyReturnSignature,
 } from "./utils/wfp-return.js";
 import { describeReturnRequest } from "./utils/wfp-return-diagnostics.js";
-import { RETURN_TOKEN_PARAM, RETURN_TOKEN_STATE, verifyReturnParam } from "./utils/wfp-return-token.js";
+import { readReturnParam, RETURN_TOKEN_STATE, verifyReturnParam } from "./utils/wfp-return-token.js";
 
 const s = (v) => (v == null || typeof v === "object" ? "" : String(v));
 
@@ -89,7 +89,7 @@ async function handleReturn(event) {
   let statusSource = isBodyUsable ? "body" : "none";
 
   // 2) CHECK_STATUS — лише без придатного тіла і лише з валідним токеном
-  const token = verifyReturnParam(event?.queryStringParameters?.[RETURN_TOKEN_PARAM], secret);
+  const token = verifyReturnParam(readReturnParam(event), secret);
   let checkStatus;
   if (!isBodyUsable && (isPost || httpMethod === "GET") && token.state === RETURN_TOKEN_STATE.VALID) {
     orderReference = token.orderReference;

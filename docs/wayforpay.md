@@ -57,7 +57,7 @@ https://wiki.wayforpay.com/ru/wiki/default/test. Ним зручно перев�
 `returnUrl`. Клієнтські значення цих полів checkout **мовчки ігнорує**, без 400: старий
 `app.js` може ще лишатися в кеші браузера й слати їх. `serviceUrl` і `returnUrl` — лише з env
 (`WFP_SERVICE_URL`, `WFP_RETURN_URL`), щоб клієнт не міг перенаправити колбек на свій сервер.
-До `returnUrl` сервер сам додає підписаний номер `?r=…`
+До `returnUrl` сервер сам дописує в шлях підписаний номер
 ([деталі](#повернення-покупця-returnurl--wfp-return)).
 
 **Валюта** — виняток із правила «мовчки ігнорувати»: `currency` шле клієнт, і сервер приймає
@@ -239,16 +239,21 @@ Webflow POST не прийме й статусу не знає, тому `WFP_RE
 **Факт із реальної оплати (sandbox, 2026-12-18, `RAE_88056651`).** Колбек `serviceUrl` прийшов
 підписаний, `Approved`. Через 2 с WFP зробив POST на `returnUrl`, але в тілі не розпізнано
 **жодного** поля транзакції, ще через 4 с прийшов GET на той самий URL. Покупець побачив «Дякуємо» без
-номера, кошик не очистився. Формат того POST невідомий (тоді не логувався). Тому статус тепер не
-залежить від тіла: перехідник сам питає його у WFP.
+номера, кошик не очистився. Тому статус тепер не залежить від тіла: перехідник сам питає його у WFP.
+
+**Формат POST встановлено** (`RAE_27194711` Approved, `RAE_56244014` Declined, 2026-12-18): WFP повертає
+покупця браузерною формою `multipart/form-data`, а `parse-callback-body.js` її, за логом, не розбирає,
+тому полів «не було». Адресу `returnUrl` WFP зберігає разом із query. CHECK_STATUS дав правильний
+статус обом з першої спроби (вся відповідь за 0,4–0,5 с). Колбек `serviceUrl` приходить на 1–2 с раніше.
 
 ### Підписаний номер у returnUrl (`utils/wfp-return-token.js`)
 
-`checkout.js` додає до `WFP_RETURN_URL` один параметр: `?r=RAE_12345678.<токен>` (наявний query
-зберігається). Токен = HMAC-SHA256 від `"rae-return:v1:" + orderReference` із секретом WFP за
+`checkout.js` дописує до шляху `WFP_RETURN_URL` один сегмент: `…/wfp-return/RAE_12345678.<токен>`. Токен = HMAC-SHA256 від `"rae-return:v1:" + orderReference` із секретом WFP за
 поточним режимом, повні 32 байти в base64url (43 символи).
 
-- **Один параметр** — щоб не залежати від екранування `&` на боці WFP.
+- **Шлях, а не query:** Netlify дописує query запиту до `Location`, якщо в ній немає свого. Із `?r=…`
+  номер і токен опинялися в адресі сайту після відмови (а зі згодою на cookie — і в URL сесії Clarity).
+  Старий `?r=…` функція ще читає — для оплат, розпочатих до цієї зміни.
 - **Свій префікс і алгоритм** (підписи WFP — HMAC-MD5 без префікса): токен не збігається з підписом
   WFP і «оракулом» не стає.
 - **Навіщо токен:** без нього будь-хто перебирав би номери й навантажував API WFP нашим коштом.
@@ -262,8 +267,8 @@ Webflow POST не прийме й статусу не знає, тому `WFP_RE
 ```
 POST, у тілі валідно підписані дані → статус із тіла, без запиту до WFP
 POST без них або GET:
-  ├ r немає / не той формат / підроблений     → unknown, запиту до WFP немає
-  └ r валідний → CHECK_STATUS → перевірка відповіді (формат полів, merchantAccount, UAH, HMAC,
+  ├ токена немає / не той формат / підроблений → unknown, запиту до WFP немає
+  └ токен валідний → CHECK_STATUS → перевірка відповіді (формат полів, merchantAccount, UAH, HMAC,
                                 той самий orderReference) → статус; будь-який збій → unknown
 
   Approved                                     → 303 <корінь>/thank-you?order=RAE_…&status=approved
@@ -319,7 +324,7 @@ POST без них або GET:
 | Поле | Що означає |
 |---|---|
 | `statusSource` | `body` / `check-status` / `none` (статус невідомий) |
-| `tokenState` | `valid` / `missing` (зокрема якщо WFP відкинув query) / `malformed` (зокрема якщо WFP щось дописав) / `invalid` |
+| `tokenState` | `valid` / `missing` (токена в шляху немає, зокрема через подвійний слеш чи зайвий сегмент) / `malformed` (зокрема якщо WFP щось дописав) / `invalid` |
 | `checkStatus` | `transactionStatus`, `isSignatureValid`, `attempts` або `error`: `timeout`, `network`, `http` (+ `httpStatus`), `invalid-json`, `invalid-signature` (+ `invalidFields`), `order-mismatch`, `wfp-error` |
 | `isSignatureValid`, `signaturePresent`, `invalidFields` | перевірка **тіла** POST |
 | `request` | `contentType` (до 100 символів), `bodyLength`, `isBase64Encoded`, `bodyShape` (вид тіла за першими символами), `bodyKeys`, `queryKeys` — лише назви |

@@ -67,8 +67,10 @@ describe("checkout: returnUrl з підписаним номером", () => {
   const RETURN_URL = "https://rae-shop.netlify.app/.netlify/functions/wfp-return";
   const expectSigned = (returnUrl, orderReference) => {
     const url = new URL(returnUrl);
-    expect(`${url.origin}${url.pathname}`).toBe(RETURN_URL);
-    expect(verifyReturnParam(url.searchParams.get("r"), WFP_SANDBOX.secretKey)).toEqual({ state: "valid", orderReference });
+    const { pathname: basePath, origin } = new URL(RETURN_URL);
+    expect([url.origin, url.search]).toEqual([origin, ""]); // токен у шляху, query порожній
+    expect(url.pathname.startsWith(`${basePath}/`)).toBe(true);
+    expect(verifyReturnParam(url.pathname.split("/").pop(), WFP_SANDBOX.secretKey)).toEqual({ state: "valid", orderReference });
   };
 
   beforeEach(() => vi.stubEnv("WFP_RETURN_URL", RETURN_URL));

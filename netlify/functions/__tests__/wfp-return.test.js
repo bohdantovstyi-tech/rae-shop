@@ -198,7 +198,7 @@ describe("CHECK_STATUS за підписаним номером", () => {
     body: "",
     queryStringParameters: r === undefined ? {} : { r },
   });
-  const getEvent = (r = PARAM) => ({ httpMethod: "GET", headers: {}, queryStringParameters: { r } });
+  const getEvent = (r = PARAM) => ({ httpMethod: "GET", headers: {}, path: `/.netlify/functions/wfp-return/${r}`, queryStringParameters: {} });
   const answer = (data) => fetchMock.mockImplementation(async () => ({ status: 200, json: async () => data }));
   const lastLog = () => console.log.mock.calls.at(-1)[1];
 
@@ -254,9 +254,12 @@ describe("CHECK_STATUS за підписаним номером", () => {
       for (const httpMethod of ["POST", "GET"]) {
         const response = await handler({ httpMethod, headers: {}, body: "", queryStringParameters: { r } });
         expect(response.headers.Location).toBe(THANK_YOU);
+        const path = `/.netlify/functions/wfp-return/${r ?? ""}`;
+        const fromPath = await handler({ httpMethod, headers: {}, body: "", path, queryStringParameters: {} });
+        expect(fromPath.headers.Location).toBe(THANK_YOU);
       }
     }
-    await handler({ ...getEvent(), queryStringParameters: null });
+    await handler({ httpMethod: "GET", headers: {}, path: "/.netlify/functions/wfp-return", queryStringParameters: null });
     await handler({ ...getEvent(), httpMethod: "HEAD" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
