@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { handler } from "../wfp-return.js";
 import { WFP_SANDBOX } from "../utils/wfp-config.js";
+import { createReturnParam } from "../utils/wfp-return-token.js";
 import { buildCallbackBaseString, hmacMd5Hex } from "../utils/wfp-signature.js";
 
 const SECRET = WFP_SANDBOX.secretKey;
@@ -35,6 +36,7 @@ const formEvent = (data) => ({
 });
 
 let spies;
+let fetchMock;
 const logsText = () =>
   spies
     .flatMap((spy) => spy.mock.calls)
@@ -46,11 +48,16 @@ beforeEach(() => {
   vi.stubEnv("WFP_TEST_SECRET_KEY", "");
   vi.stubEnv("WFP_MERCHANT_ACCOUNT", "");
   vi.stubEnv("NETLIFY_DEV", "");
+  // Реальних запитів немає: тест, що не очікує CHECK_STATUS, не повинен торкатися fetch
+  fetchMock = vi.fn(async () => { throw new TypeError("unexpected fetch"); });
+  vi.stubGlobal("fetch", fetchMock);
   spies = ["log", "warn", "error"].map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -178,6 +185,125 @@ describe("wfp-return handler", () => {
     const response = await handler(formEvent(sign(returnData())));
     expect(response.headers.Location).toBe(`${PRODUCTION}/thank-you`);
     expect(logsText()).toContain("WFP_SECRET_KEY");
+  });
+});
+
+// Реальний випадок 2026-12-18: у POST від WFP немає полів транзакції
+describe("CHECK_STATUS за підписаним номером", () => {
+  const REFERENCE = "RAE_12345678";
+  const PARAM = createReturnParam(REFERENCE, SECRET);
+  const emptyPost = (r = PARAM) => ({
+    httpMethod: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "",
+    queryStringParameters: r === undefined ? {} : { r },
+  });
+  const getEvent = (r = PARAM) => ({ httpMethod: "GET", headers: {}, queryStringParameters: { r } });
+  const answer = (data) => fetchMock.mockImplementation(async () => ({ status: 200, json: async () => data }));
+  const lastLog = () => console.log.mock.calls.at(-1)[1];
+
+  it("підписаний збій запиту в тілі (1112 Duplicate order ID) — не відмова: питаємо WFP, без токена — unknown", async () => {
+    const body = sign(returnData({ transactionStatus: "Declined", reasonCode: "1112" }));
+    answer(sign(returnData({ amount: 1, reasonCode: 1100 })));
+    const withToken = await handler({ ...formEvent(body), queryStringParameters: { r: PARAM } });
+    expect(withToken.headers.Location).toBe(`${THANK_YOU}?order=${REFERENCE}&status=approved`);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const withoutToken = await handler(formEvent(body));
+    expect(withoutToken.headers.Location).toBe(THANK_YOU);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["порожній POST", emptyPost],
+    ["GET", getEvent],
+  ])("%s: Approved → approved, Declined → головна; повторне відкриття дає те саме", async (_, makeEvent) => {
+    answer(sign(returnData({ amount: 1, reasonCode: 1100 })));
+    for (let i = 0; i < 2; i++) {
+      const response = await handler(makeEvent());
+      expect(response.statusCode).toBe(303);
+      expect(response.headers.Location).toBe(`${THANK_YOU}?order=${REFERENCE}&status=approved`);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(lastLog()).toMatchObject({ statusSource: "check-status", tokenState: "valid", orderReference: REFERENCE });
+
+    answer(sign(returnData({ transactionStatus: "Declined", reasonCode: 1101 })));
+    expect((await handler(makeEvent())).headers.Location).toBe(`${STAGING}/`);
+  });
+
+  it("Pending → одна повторна спроба, далі pending", async () => {
+    vi.useFakeTimers();
+    answer(sign(returnData({ transactionStatus: "Pending", reasonCode: 1134 })));
+    const promise = handler(emptyPost());
+    await vi.advanceTimersByTimeAsync(1000);
+    expect((await promise).headers.Location).toBe(`${THANK_YOU}?order=${REFERENCE}&status=pending`);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("валідно підписане тіло → без запиту, навіть з токеном", async () => {
+    const response = await handler({ ...formEvent(sign(returnData())), queryStringParameters: { r: PARAM } });
+    expect(response.headers.Location).toBe(`${THANK_YOU}?order=${REFERENCE}&status=approved`);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(lastLog()).toMatchObject({ statusSource: "body" });
+  });
+
+  it("без токена, з підробленим, чужим чи з іншого режиму → unknown, fetch не викликається", async () => {
+    const token = PARAM.split(".")[1];
+    const params = [undefined, "", REFERENCE, `${REFERENCE}.${"A".repeat(43)}`, `RAE_87654321.${token}`, createReturnParam(REFERENCE, "live-key")];
+    for (const r of params) {
+      for (const httpMethod of ["POST", "GET"]) {
+        const response = await handler({ httpMethod, headers: {}, body: "", queryStringParameters: { r } });
+        expect(response.headers.Location).toBe(THANK_YOU);
+      }
+    }
+    await handler({ ...getEvent(), queryStringParameters: null });
+    await handler({ ...getEvent(), httpMethod: "HEAD" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["невалідний підпис", { ...sign(returnData()), merchantSignature: "f".repeat(32) }, "invalid-signature"],
+    ["інший orderReference", sign(returnData({ orderReference: "RAE_87654321" })), "order-mismatch"],
+    ["чужий merchantAccount", sign(returnData({ merchantAccount: "other" })), "invalid-signature"],
+    ["замовлення не знайдено", sign(returnData({ transactionStatus: "Declined", reasonCode: "1127" })), "wfp-error"],
+  ])("відповідь WFP: %s → unknown", async (_, data, error) => {
+    answer(data);
+    const response = await handler(emptyPost());
+    expect(response.headers.Location).toBe(THANK_YOU);
+    expect(lastLog()).toMatchObject({ statusSource: "none", outcome: "unknown", checkStatus: { error } });
+  });
+
+  it.each([
+    ["500", async () => ({ status: 500 }), "http"],
+    ["таймаут", async () => { throw new DOMException("t", "TimeoutError"); }, "timeout"],
+    ["мережа", async () => { throw new TypeError("fetch failed"); }, "network"],
+  ])("збій WFP: %s → unknown після двох спроб", async (_, implementation, error) => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementation(implementation);
+    const promise = handler(emptyPost());
+    await vi.advanceTimersByTimeAsync(1000);
+    expect((await promise).headers.Location).toBe(THANK_YOU);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(lastLog().checkStatus).toMatchObject({ error, attempts: 2 });
+  });
+
+  it("у логах немає токена, підписів і персональних даних", async () => {
+    const data = sign(returnData());
+    answer(data);
+    await handler(emptyPost());
+    // form-urlencoded, де весь JSON — назва ключа, і поля з даними не на своєму місці
+    const forged = { ...returnData({ orderReference: "buyer@example.com", transactionStatus: "380501234567" }), merchantSignature: "f".repeat(32) };
+    const body = `${encodeURIComponent(JSON.stringify(forged))}&x=1`;
+    await handler({ ...formEvent({}), body, queryStringParameters: { r: PARAM } });
+    await handler({ ...formEvent(forged), queryStringParameters: { r: `${PARAM}x` } });
+
+    const logs = logsText();
+    const requestSignature = JSON.parse(fetchMock.mock.calls[0][1].body).merchantSignature;
+    for (const secret of [PARAM, PARAM.split(".")[1], data.merchantSignature, requestSignature, "f".repeat(32), "buyer", "380501234567", "8217", "541963", SECRET]) {
+      expect(logs).not.toContain(secret);
+    }
+    expect(logs).toContain("<non-standard key, ");
+    expect(logs).toContain('"queryKeys":["r"]');
   });
 });
 

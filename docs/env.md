@@ -41,7 +41,7 @@ Netlify **не читає** `.env` при деплої. У проді діють
 | `WFP_SECRET_KEY` | checkout, callback, wfp-return | **порожньо** | live-секрет з кабінету WFP |
 | `WFP_TEST_SECRET_KEY` | checkout, callback, wfp-return, `replay-callback.js` | порожньо (sandbox-дефолт) | не потрібен |
 | `WFP_SERVICE_URL` | checkout | `https://<slug>--rae-shop.netlify.live/.netlify/functions/wfp-callback` | `https://rae-shop.netlify.app/.netlify/functions/wfp-callback` |
-| `WFP_RETURN_URL` | checkout | опційно: `https://<slug>--rae-shop.netlify.live/.netlify/functions/wfp-return` | `https://rae-shop.netlify.app/.netlify/functions/wfp-return` (перехідник, **не** сторінка Webflow: WFP повертає покупця POST-ом) |
+| `WFP_RETURN_URL` | checkout | опційно: `https://<slug>--rae-shop.netlify.live/.netlify/functions/wfp-return` | `https://rae-shop.netlify.app/.netlify/functions/wfp-return` (перехідник, **не** сторінка Webflow: WFP повертає покупця POST-ом). Без `?r=…`: підписаний номер checkout додає сам |
 | `BREVO_API_KEY` | brevo | ключ Brevo | ключ Brevo |
 | `BREVO_ORDER_CONFIRMATION_TEMPLATE_ID` | brevo | ID шаблону | ID шаблону |
 | `BREVO_SENDER_EMAIL` / `_NAME` | brevo | опційно | опційно (відправник має бути верифікований) |

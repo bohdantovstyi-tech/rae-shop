@@ -7,6 +7,7 @@
 import { validateWfpPayload } from "./utils/validate-wfp.js";
 import { buildPurchaseBaseString, hmacMd5Hex } from "./utils/wfp-signature.js";
 import { resolveWfpConfig } from "./utils/wfp-config.js";
+import { buildSignedReturnUrl } from "./utils/wfp-return-token.js";
 import { generateOrderReference } from "./utils/order-reference.js";
 import { saveOrderWithUniqueReference } from "./utils/order-store.js";
 import { getCorsHeaders } from "./utils/cors.js";
@@ -58,11 +59,10 @@ export async function handler(event) {
       console.warn("[checkout] WayForPay sandbox defaults in use (WFP_TEST_MODE=true)");
     }
 
-    // serviceUrl / returnUrl — лише з env, щоб клієнт не міг перенаправити колбек на свій
+    // serviceUrl (і returnUrl нижче) — лише з env, щоб клієнт не міг перенаправити колбек на свій
     // сервер. У live відсутній WFP_SERVICE_URL уже відсічено вище (missingVars → 500);
     // у тестовому режимі оплату не блокуємо, лише попереджаємо.
     const serviceUrl = process.env.WFP_SERVICE_URL || "";
-    const returnUrl = process.env.WFP_RETURN_URL || "";
     if (!serviceUrl) {
       console.warn("[checkout] WFP_SERVICE_URL is not set — WFP callback (and Brevo email) will not fire");
     }
@@ -178,8 +178,10 @@ export async function handler(event) {
       if (wfp[k] != null && wfp[k] !== "") optionalFields[k] = String(wfp[k]);
     }
 
-    // ---- serviceUrl / returnUrl — визначені вище лише з env
+    // ---- serviceUrl / returnUrl — лише з env. До returnUrl додаємо підписаний номер (?r=…):
+    // за ним wfp-return запитає статус у WFP, бо на returnUrl WFP полів транзакції не дає
     if (serviceUrl) optionalFields.serviceUrl = serviceUrl;
+    const returnUrl = buildSignedReturnUrl(process.env.WFP_RETURN_URL || "", orderReference, SECRET);
     if (returnUrl) optionalFields.returnUrl = returnUrl;
 
     // ---- Фінальний payload для запиту

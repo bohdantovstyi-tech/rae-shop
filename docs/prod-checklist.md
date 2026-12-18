@@ -75,7 +75,7 @@
     ціна на сторінках, і знак `$` у розмітці кошика та карток → `₴`/`грн`. Інакше столик за
     1950 USD оплатиться як 1950 грн. `data-price` — лише цифри: `81900` або `81900.50`
     (`81900,50` скрипт прочитає як `8190050`, `81.900` — як `81.9`). У кошику знак уже змінено на `UAH`
-    (компонент Cart inner, 2026-12-18, не опубліковано); у картках на головній ще `$`.
+    (компонент Cart inner, 2026-12-18); у картках на головній ще `$`.
   - [x] **Старі кошики з доларовими цінами.** Запис кошика має поле `currency`; `getCartWithExpiry` відкидає
     запис з іншою валютою або без поля.
   - [ ] **Live-мерчанта вмикати не раніше ніж через 3 дні** після одночасного виходу гривневих цін і коду
@@ -119,7 +119,7 @@
 - [ ] `WFP_TEST_MODE` **не** `true` (`false` або не задано)
 - [ ] `CORS_ALLOWED_ORIGIN` — усі домени Webflow-сайту через кому (staging `webflow.io` + прод
       з `www` і без: `https://www.raebytovstyi.com`, `https://raebytovstyi.com`)
-- [ ] `WFP_RETURN_URL` = `https://rae-shop.netlify.app/.netlify/functions/wfp-return` (розділ 6)
+- [x] `WFP_RETURN_URL` = `https://rae-shop.netlify.app/.netlify/functions/wfp-return` (розділ 6)
 - [ ] `BREVO_API_KEY`, `BREVO_ORDER_CONFIRMATION_TEMPLATE_ID`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME`
 - [ ] `DEBUG_WFP_CALLBACK` **не** задано
 - [ ] `WFP_TEST_SECRET_KEY` у Production не потрібен
@@ -169,7 +169,8 @@
 ## 5. Захист checkout (після блокера з цінами)
 
 1. [ ] **Rate limiting** для `checkout` (напр. ≤10 запитів/хв з IP) проти масового створення
-   рахунків WFP і записів у Blobs. Перевірити, чи доступний вбудований rate limiting Netlify
+   рахунків WFP і записів у Blobs. Так само для `wfp-return`: один валідний `?r=…` дає необмежені
+   запити CHECK_STATUS до WFP (security, 2026-12-18, низько). Перевірити, чи доступний вбудований rate limiting Netlify
    для Lambda-формату функцій на поточному тарифі.
 2. [ ] *(Опційно)* Turnstile / reCAPTCHA на кнопці оформлення, лише якщо в логах з'явиться спам.
 3. [ ] **Обмежити вміст `productName` на сервері** (довжина ≤ 255, білий список символів, без
@@ -188,21 +189,27 @@
 
 - [ ] `returnUrl` — сторінка «дякуємо» після оплати. Перехідник `wfp-return` зроблено
       (2026-12-15, [wayforpay.md](wayforpay.md#повернення-покупця-returnurl--wfp-return)). Лишилось:
-      - [x] сторінка «Дякуємо» створена у Webflow (`/thank-you`, pageId `6b2514a99296a54884dd1c54`, noindex, поза sitemap; **не опублікована** — чекає publish)
+      - [x] сторінка «Дякуємо» створена у Webflow (`/thank-you`, pageId `6b2514a99296a54884dd1c54`, noindex, поза sitemap; опублікована на `webflow.io` 2026-12-18)
       - [ ] **прод-домен:** `www.raebytovstyi.com` опублікований, на ньому відкривається `/thank-you`, а
             `raebytovstyi.com` без www переадресовує на www. Кошик і «Дякуємо» мають бути на одному
             origin, інакше кошик не очиститься і `purchase` не спрацює. Станом на 2026-12-18
             `www.raebytovstyi.com` віддає 404, тож live-мерчанта до публікації не вмикати
       - [x] корінь адреси повернення — за режимом (`utils/site-origin.js`): live → `www.raebytovstyi.com`,
             тестовий мерчант / тунель → staging
-      - [ ] **звірити на реальному POST від WFP** (sandbox через тунель), що на returnUrl приходять ті
-            самі поля й підпис, що й у колбеку: офіційна дока поля returnUrl не перелічує. Якщо підпис не
-            сходиться (або хибний live-секрет) — перехідник fail-soft: усі покупці бачать нейтральне
-            «Дякуємо» без `order`/`status`, а не «не пройшла», але подія purchase в аналітиці **не
-            стріляє** і pending/відмова не розрізняються. Ознака — у лозі `[wfp-return]`
-            `isSignatureValid: false` з `invalidFields`
-      - [ ] у кабінеті WFP (розділ «Уведомления») **не** вмикати «Выключить отправку POST на returnUrl»:
-            без POST перехідник не знає статусу й веде на «Дякуємо» без параметрів
+      - [x] **реальний POST від WFP звірено** (sandbox, 2026-12-18, `RAE_88056651`): придатних полів транзакції
+            в тілі немає, покупець бачив «Дякуємо» без номера. Тепер номер підписано в `returnUrl` (`?r=…`), а
+            статус `wfp-return` бере через CHECK_STATUS
+            ([wayforpay.md](wayforpay.md#повернення-покупця-returnurl--wfp-return))
+      - [ ] **після деплою — одна sandbox-оплата**, у лозі `[wfp-return]` перевірити:
+            `tokenState: valid` (якщо `missing`/`malformed` — WFP не зберігає query в `returnUrl`, і номер треба
+            перенести в шлях), `statusSource: check-status` і `outcome: approved`; кошик очищено.
+            За `request` (`contentType`, `bodyShape`, `bodyKeys`) встановити формат POST, після цього
+            діагностику (`utils/wfp-return-diagnostics.js`) прибрати або звузити. Увага: sandbox сам робить
+            рефанд — повторне відкриття посилання після нього веде на головну, це не помилка
+      - [ ] у sandbox перевірити невдалу оплату (→ головна)
+      - [ ] після переходу на live — чи дозволено мерчанту CHECK_STATUS (інакше `checkStatus.error: wfp-error`
+            або `invalid-signature`, і покупці бачать «Дякуємо» без номера)
+      - [ ] у кабінеті WFP «Выключить отправку POST на returnUrl» можна не чіпати: GET тепер теж дає статус
 - [x] Очищення кошика після успішної оплати (на сторінці «Дякуємо», `initThankYouPage` в `public/app.js`):
       лише `status=approved` + валідний `RAE_########`, один раз на покупку (мітка в `sessionStorage.rae_last_return`);
       pending/unknown і перезавантаження кошик не чіпають
