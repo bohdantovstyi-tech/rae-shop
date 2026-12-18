@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { WFP_SANDBOX } from "./wfp-config.js";
+import { WFP_TRANSACTION_STATUSES } from "./wfp-callback-fields.js";
 import { buildCallbackBaseString, hmacMd5Hex } from "./wfp-signature.js";
 import {
   buildReturnUrl,
   buildThankYouUrl,
+  FAILED_TRANSACTION_STATUSES,
   PENDING_TRANSACTION_STATUSES,
+  resolveCheckStatusOutcome,
   resolveReturnOutcome,
   RETURN_OUTCOME,
   normalizeReturnData,
@@ -115,6 +118,27 @@ describe("resolveReturnOutcome", () => {
     expect(resolveReturnOutcome({ httpMethod: "HEAD", isSignatureValid: true, transactionStatus: "Approved" })).toBe(
       RETURN_OUTCOME.UNKNOWN
     );
+  });
+});
+
+describe("resolveCheckStatusOutcome", () => {
+  it("Approved, проміжні, явна відмова; решта → unknown", () => {
+    expect(resolveCheckStatusOutcome("Approved")).toBe(RETURN_OUTCOME.APPROVED);
+    for (const status of PENDING_TRANSACTION_STATUSES) {
+      expect(resolveCheckStatusOutcome(status)).toBe(RETURN_OUTCOME.PENDING);
+    }
+    for (const status of FAILED_TRANSACTION_STATUSES) {
+      expect(resolveCheckStatusOutcome(status)).toBe(RETURN_OUTCOME.FAILED);
+    }
+    for (const status of ["", undefined, "approved", "Error"]) {
+      expect(resolveCheckStatusOutcome(status)).toBe(RETURN_OUTCOME.UNKNOWN);
+    }
+  });
+
+  it("кожен статус WFP віднесено до якоїсь групи", () => {
+    for (const status of WFP_TRANSACTION_STATUSES) {
+      expect(resolveCheckStatusOutcome(status)).not.toBe(RETURN_OUTCOME.UNKNOWN);
+    }
   });
 });
 

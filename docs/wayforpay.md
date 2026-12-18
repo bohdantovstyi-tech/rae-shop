@@ -57,6 +57,8 @@ https://wiki.wayforpay.com/ru/wiki/default/test. Ним зручно перев�
 `returnUrl`. Клієнтські значення цих полів checkout **мовчки ігнорує**, без 400: старий
 `app.js` може ще лишатися в кеші браузера й слати їх. `serviceUrl` і `returnUrl` — лише з env
 (`WFP_SERVICE_URL`, `WFP_RETURN_URL`), щоб клієнт не міг перенаправити колбек на свій сервер.
+До `returnUrl` сервер сам додає підписаний номер `?r=…`
+([деталі](#повернення-покупця-returnurl--wfp-return)).
 
 **Валюта** — виняток із правила «мовчки ігнорувати»: `currency` шле клієнт, і сервер приймає
 лише `UAH`, інша → **400** (`currency must be one of: UAH`). Тиха заміна на `UAH` небезпечна:
@@ -229,68 +231,108 @@ text/plain з JSON, form-urlencoded (звичайні пари, JSON як тіл
 
 ## Повернення покупця (returnUrl → wfp-return)
 
-Після оплати WFP повертає браузер покупця на `returnUrl` методом **POST** з полями транзакції
-(`application/x-www-form-urlencoded`). Статична сторінка Webflow POST не прийме й статусу не знає,
-тому `WFP_RETURN_URL` вказує на функцію-перехідник
+Після оплати WFP повертає браузер покупця на `returnUrl` методом **POST**. Статична сторінка
+Webflow POST не прийме й статусу не знає, тому `WFP_RETURN_URL` вказує на функцію-перехідник
 `https://rae-shop.netlify.app/.netlify/functions/wfp-return` (локально — URL тунелю), а та
-відповідає `303 See Other` на «Дякуємо» у Webflow (після відмови — на головну). `checkout.js` не змінювався: він і так бере
-`returnUrl` лише з env.
+відповідає `303 See Other` на «Дякуємо» у Webflow (після відмови — на головну).
+
+**Факт із реальної оплати (sandbox, 2026-12-18, `RAE_88056651`).** Колбек `serviceUrl` прийшов
+підписаний, `Approved`. Через 2 с WFP зробив POST на `returnUrl`, але в тілі не розпізнано
+**жодного** поля транзакції, ще через 4 с прийшов GET на той самий URL. Покупець побачив «Дякуємо» без
+номера, кошик не очистився. Формат того POST невідомий (тоді не логувався). Тому статус тепер не
+залежить від тіла: перехідник сам питає його у WFP.
+
+### Підписаний номер у returnUrl (`utils/wfp-return-token.js`)
+
+`checkout.js` додає до `WFP_RETURN_URL` один параметр: `?r=RAE_12345678.<токен>` (наявний query
+зберігається). Токен = HMAC-SHA256 від `"rae-return:v1:" + orderReference` із секретом WFP за
+поточним режимом, повні 32 байти в base64url (43 символи).
+
+- **Один параметр** — щоб не залежати від екранування `&` на боці WFP.
+- **Свій префікс і алгоритм** (підписи WFP — HMAC-MD5 без префікса): токен не збігається з підписом
+  WFP і «оракулом» не стає.
+- **Навіщо токен:** без нього будь-хто перебирав би номери й навантажував API WFP нашим коштом.
+  CHECK_STATUS **ніколи** не викликається без валідного токена.
+- Токен безстроковий: повторне відкриття URL показує актуальний стан. Дає він лише статус одного
+  замовлення. Після зміни секрету чи режиму старі посилання стають `unknown`.
+- Sandbox-секрет публічний, тож у тестовому режимі токен може зробити будь-хто. Для live це не так.
+
+### Потік
 
 ```
-POST → parseCallbackBody → resolveWfpSecret → validateCallbackFields + HMAC (як у колбеку)
-  ├ підпис валідний + Approved                → 303 <корінь>/thank-you?order=RAE_…&status=approved
-  ├ підпис валідний + InProcessing/inProcessing/Pending/WaitingAuthComplete
-  │                                           → 303 <корінь>/thank-you?order=RAE_…&status=pending
-  ├ підпис валідний + Declined/Expired/Refunded/Voided/RefundInProcessing
-  │                                           → 303 <корінь>/ (головна, без параметрів)
-  └ підпис невалідний / немає / сміття / live без секрету
-                                              → 303 <корінь>/thank-you (без order і status)
-GET/інші методи (покупець оновив/відкрив URL) → 303 <корінь>/thank-you (без order і status)
+POST, у тілі валідно підписані дані → статус із тіла, без запиту до WFP
+POST без них або GET:
+  ├ r немає / не той формат / підроблений     → unknown, запиту до WFP немає
+  └ r валідний → CHECK_STATUS → перевірка відповіді (формат полів, merchantAccount, UAH, HMAC,
+                                той самий orderReference) → статус; будь-який збій → unknown
+
+  Approved                                     → 303 <корінь>/thank-you?order=RAE_…&status=approved
+  InProcessing/inProcessing/Pending/WaitingAuthComplete
+                                               → 303 <корінь>/thank-you?order=RAE_…&status=pending
+  Declined/Expired/Refunded/Voided/RefundInProcessing
+                                               → 303 <корінь>/ (головна, без параметрів)
+  unknown                                      → 303 <корінь>/thank-you (без order і status)
 ```
 
 **Корінь** (`utils/site-origin.js`, `resolveSiteOrigin`): тестовий мерчант (`WFP_TEST_MODE=true`)
 або `netlify dev` / тунель (`NETLIFY_DEV=true`) → `https://rae-otsedesign.webflow.io`, інакше →
 `https://www.raebytovstyi.com`. Обидві адреси — константи в коді, окремих env для них немає.
 
-**Fail-soft.** Відмовою вважаємо повернення **лише** при валідному підписі і явному фінальному
-статусі невдачі. Невалідний чи відсутній підпис — це не доказ відмови: поля returnUrl у доці WFP
-не описані й на реальному POST не звірені, а live-секрет може бути хибним. Якби такі повернення
-вели на головну, покупець, що реально заплатив, не бачив би підтвердження й міг заплатити
-вдруге. Тому вони отримують нейтральне «Дякуємо» без `status` (подія «покупка» не стріляє), а
-розбіжність видно в лозі `[wfp-return]` (`isSignatureValid: false`, `signaturePresent`,
-`invalidFields`). Підробка нічого не дає: без валідного підпису ні `order`, ні `status` у URL
-не потрапляють.
+### CHECK_STATUS (`utils/wfp-check-status.js`)
 
-- **Поля й підпис.** Офіційна дока описує `returnUrl` лише як «URL, на який система
-  перенаправляє клієнта з результатом платежу» (https://wiki.wayforpay.com/view/852102), без
-  переліку полів. Вважаємо їх такими ж, як у serviceUrl-колбеку, і перевикористовуємо
-  `validateCallbackFields` + `buildCallbackBaseString` + `safeEqual`
-  (`utils/wfp-return.js` → `verifyReturnSignature`). **Не звірено на реальному POST** — пункт
-  у [prod-checklist.md](prod-checklist.md). Статуси — https://wiki.wayforpay.com/en/view/852131.
-- **GET → «Дякуємо» без статусу**, а не «не пройшла»: GET — це оновлення сторінки або відкрите
-  посилання вже після оплати; лякати покупця відмовою без підстав гірше. Без `status` фронт не
-  повинен слати подію «покупка». У кабінеті WFP є перемикач «Выключить отправку POST на
-  returnUrl» — його не вмикати, інакше всі повернення стануть «невідомими».
-- **`order`** у query — лише `RAE_` + 8 цифр **і** лише з валідним підписом (тобто лише для
-  approved / pending). Більше в URL
-  нічого (email, телефон, картка, сума — ні). Хост і шлях — константи, з тіла й
-  заголовків запиту (`Host`) нічого не береться (немає open redirect).
+Дока: https://wiki.wayforpay.com/en/view/852117. `POST https://api.wayforpay.com/api` з
+`{ transactionType: "CHECK_STATUS", merchantAccount, orderReference, merchantSignature, apiVersion: 1 }`,
+підпис запиту — HMAC-MD5 від `merchantAccount;orderReference`. Підпис відповіді — той самий рядок, що й
+у колбеку; `amount` і `reasonCode` приходять числами. Звірено на реальній sandbox-оплаті.
+
+- **Таймаути:** разом ≤ 5 с (покупець чекає на порожньому екрані, ліміт функції — 10 с), перша спроба
+  ≤ 3 с, пауза 0.7 с, друга — решта бюджету. Звичайна відповідь — близько 0.5 с.
+- **Одна повторна спроба** — лише коли за мить відповідь може змінитися: таймаут, мережа, 5xx/429 або
+  проміжний статус (покупець повернувся раніше, ніж WFP оновив статус). Якщо після проміжного статусу
+  друга спроба впала, лишається `pending`.
+- **Помилка запиту — не відмова.** Коди 1109, 1112, 1113, 1115, 1117, 1126, 1127 (Order not found), 1129
+  (https://wiki.wayforpay.com/en/view/852131) дають `unknown` навіть зі статусом `Declined`. Як саме
+  WFP відповідає на невідомий номер, у доці не описано й не перевірено.
+
+### Правила
+
+- **Fail-soft.** На головну ведемо **лише** за підтвердженої підписом WFP відмови. Якщо статус дізнатися
+  не вдалося, покупець бачить нейтральне «Дякуємо» без `status` (подія «покупка» не стріляє): інакше
+  той, хто реально заплатив, міг би заплатити вдруге.
+- **`order`** у query — лише `RAE_` + 8 цифр **і** лише коли статус підтверджено підписом WFP. Більше в
+  URL нічого (email, телефон, картка, сума — ні). Хост і шлях — константи, із запиту (`Host`) нічого не
+  береться (немає open redirect).
 - **Відмова** — `303` на головну без параметрів і повідомлень (рішення користувача, 2026-12-18: на невдалу
   оплату поки не реагуємо). Кошик лишається в `localStorage`, покупець може спробувати ще раз. Зовсім без
   редіректу не можна: `returnUrl` у WFP один для всіх результатів.
-- **Стан замовлення не змінює і листів не шле** — це лише колбек `serviceUrl`. Перехідник нічого
-  не підписує, тож «оракулом» підпису не є. У лог: `method`, `orderReference` і
-  `transactionStatus` (обрізані до 64), `isSignatureValid`, `outcome`; при невалідному підписі
-  ще `signaturePresent` і `invalidFields`. Підпис і сирі поля не логуються.
-- **Обмеження.** Валідне підписане тіло можна переслати повторно (replay) — це лише ще раз
-  покаже «Дякуємо». Тому подія «покупка» в аналітиці має дедуплікуватись за `order` на фронті;
-  джерело правди про оплату — колбек і лист, не цей редірект.
+- **Стан замовлення не змінює і листів не шле** — це лише колбек `serviceUrl`.
+- **Повтори.** Той самий URL або підписане тіло можна відкрити ще раз — це лише знову покаже «Дякуємо». Тому
+  подія «покупка» в аналітиці має дедуплікуватись за `order` на фронті; джерело правди про оплату —
+  колбек, не цей редірект.
 - **Тіло-сміття не валить функцію.** `normalizeReturnData` зводить тіло до рядків: вкладені
-  об'єкти й масиви стають `""` (`{"amount":{"toString":1}}` не кидає TypeError, а
-  `orderReference: ["RAE_…"]` не проходить як рядок). Будь-який непередбачений виняток —
-  `console.error` лише з `err.name` і нейтральне «Дякуємо» без параметрів, не 500.
-- Відповіді з `Cache-Control: no-store`. Тести: `utils/wfp-return.test.js`,
-  `__tests__/wfp-return.test.js`.
+  об'єкти й масиви стають `""`. Будь-який непередбачений виняток — `console.error` лише з `err.name`
+  і нейтральне «Дякуємо» без параметрів, не 500.
+- Відповіді з `Cache-Control: no-store` і `Referrer-Policy: no-referrer`.
+
+### Лог `[wfp-return]`
+
+| Поле | Що означає |
+|---|---|
+| `statusSource` | `body` / `check-status` / `none` (статус невідомий) |
+| `tokenState` | `valid` / `missing` (зокрема якщо WFP відкинув query) / `malformed` (зокрема якщо WFP щось дописав) / `invalid` |
+| `checkStatus` | `transactionStatus`, `isSignatureValid`, `attempts` або `error`: `timeout`, `network`, `http` (+ `httpStatus`), `invalid-json`, `invalid-signature` (+ `invalidFields`), `order-mismatch`, `wfp-error` |
+| `isSignatureValid`, `signaturePresent`, `invalidFields` | перевірка **тіла** POST |
+| `request` | `contentType` (до 100 символів), `bodyLength`, `isBase64Encoded`, `bodyShape` (вид тіла за першими символами), `bodyKeys`, `queryKeys` — лише назви |
+
+Значень полів, токена й підписів у лозі немає; `orderReference` і `transactionStatus` — лише у відомому
+форматі, інакше `<invalid>`. Назвою ключа може виявитися сам вміст (увесь JSON, телефон), тому все, що не
+схоже на назву поля, замінюється на `<non-standard key, N chars>` (`utils/wfp-return-diagnostics.js`).
+
+Спільний із колбеком `parseCallbackBody` **не** розпізнає `multipart/form-data` і form-urlencoded без
+`content-type`: обидва дають порожній результат. Чи це причина порожнього POST, покаже лог наступної оплати.
+
+Тести: `utils/wfp-return*.test.js`, `utils/wfp-check-status.test.js`, `__tests__/wfp-return.test.js`,
+`__tests__/checkout.test.js`.
 
 ## Фронт: надійність checkout
 
