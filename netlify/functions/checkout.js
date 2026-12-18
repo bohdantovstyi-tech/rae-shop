@@ -178,7 +178,7 @@ export async function handler(event) {
       if (wfp[k] != null && wfp[k] !== "") optionalFields[k] = String(wfp[k]);
     }
 
-    // ---- serviceUrl / returnUrl — лише з env. До returnUrl додаємо підписаний номер (?r=…):
+    // ---- serviceUrl / returnUrl — лише з env. До returnUrl додаємо підписаний номер (/<токен>):
     // за ним wfp-return запитає статус у WFP, бо на returnUrl WFP полів транзакції не дає
     if (serviceUrl) optionalFields.serviceUrl = serviceUrl;
     const returnUrl = buildSignedReturnUrl(process.env.WFP_RETURN_URL || "", orderReference, SECRET);

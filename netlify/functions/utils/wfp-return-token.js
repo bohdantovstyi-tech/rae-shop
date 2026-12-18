@@ -1,12 +1,14 @@
 // netlify/functions/utils/wfp-return-token.js
-// Підписаний номер замовлення в returnUrl: ?r=RAE_12345678.<токен>
+// Підписаний номер замовлення в returnUrl: …/wfp-return/RAE_12345678.<токен>
 //
 // WFP повертає покупця без придатних полів транзакції (реальна оплата 2026-12-18), тож
 // wfp-return сам питає статус у WFP (utils/wfp-check-status.js). Токен доводить, що номер
 // видав наш checkout: без нього будь-хто перебирав би номери й навантажував API WFP.
 // Доступу до оплати чи даних покупця токен не дає — лише до статусу одного замовлення.
 //
-// Один параметр, а не два: не залежимо від того, як WFP екранує "&" у returnUrl.
+// Саме шлях, а не ?r=…: Netlify дописує query запиту до Location, якщо в ній немає свого, і номер
+// з токеном опинявся в адресі сайту (і в аналітиці) після відмови. ?r=… ще читаємо — для оплат,
+// розпочатих до деплою цієї зміни.
 
 import crypto from "crypto";
 import { ORDER_REFERENCE_PATTERN } from "./wfp-callback-fields.js";
@@ -22,8 +24,8 @@ const TOKEN_DOMAIN_PREFIX = "rae-return:v1:";
 const RETURN_PARAM_PATTERN = /^(RAE_\d{8})\.([A-Za-z0-9_-]{43})$/;
 
 export const RETURN_TOKEN_STATE = Object.freeze({
-  MISSING: "missing", // параметра немає (зокрема якщо WFP відкинув query)
-  MALFORMED: "malformed", // не той формат (зокрема якщо WFP дописав щось у параметр)
+  MISSING: "missing", // токена немає
+  MALFORMED: "malformed", // не той формат (зокрема якщо WFP дописав щось до адреси)
   INVALID: "invalid", // формат правильний, підпис ні (підробка, інший секрет/режим)
   VALID: "valid",
 });
@@ -35,7 +37,7 @@ function signOrderReference(orderReference, secret) {
     .digest("base64url");
 }
 
-// Значення параметра r. Підписуємо лише номер у форматі магазину
+// Значення токена. Підписуємо лише номер у форматі магазину
 export function createReturnParam(orderReference, secret) {
   if (!secret) throw new Error("Missing secret for return token");
   if (!ORDER_REFERENCE_PATTERN.test(orderReference)) throw new Error("Invalid orderReference for return token");
@@ -56,13 +58,19 @@ export function verifyReturnParam(param, secret) {
   return { state: RETURN_TOKEN_STATE.VALID, orderReference };
 }
 
-// WFP_RETURN_URL + r, зі збереженням наявного query. Повернення не варте зірваної оплати:
+// Токен із запиту: останній сегмент після /wfp-return/, інакше старий ?r=…
+export function readReturnParam(event) {
+  const [, fromPath] = /\/wfp-return\/([^/]+)\/?$/.exec(String(event?.path ?? "")) || [];
+  return fromPath ?? event?.queryStringParameters?.[RETURN_TOKEN_PARAM];
+}
+
+// WFP_RETURN_URL + /<токен>, зі збереженням наявного query. Повернення не варте зірваної оплати:
 // якщо env — не URL, лишаємо його як є, без токена
 export function buildSignedReturnUrl(returnUrl, orderReference, secret) {
   if (!returnUrl) return "";
   try {
     const url = new URL(returnUrl);
-    url.searchParams.set(RETURN_TOKEN_PARAM, createReturnParam(orderReference, secret));
+    url.pathname = `${url.pathname.replace(/\/+$/, "")}/${createReturnParam(orderReference, secret)}`;
     return url.toString();
   } catch (e) {
     console.error("[checkout] Cannot sign WFP_RETURN_URL, using it as is:", e?.name || "Error");
