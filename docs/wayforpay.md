@@ -204,7 +204,7 @@ text/plain з JSON, form-urlencoded (звичайні пари, JSON як тіл
 
 | `transactionStatus` | Обробка |
 |---|---|
-| `Approved` | лист Brevo (один раз), позначка `sent` у Blobs |
+| `Approved` | при `ORDER_EMAIL_ENABLED=true` — лист Brevo (один раз), позначка `sent` у Blobs; інакше лише лог (зараз так) |
 | `Declined`, `Expired` | `warn "WFP payment failed"` з `reasonCode` і `reason` |
 | `Refunded`, `Voided`, `RefundInProcessing` | `warn "WFP payment refunded/voided"` |
 | решта (`InProcessing`, `WaitingAuthComplete`, `Pending`…) | `log "WFP payment intermediate status"`, фінальний прийде окремим колбеком |

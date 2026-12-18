@@ -5,9 +5,10 @@
 // 3) Відповідає WFP JSON'ом {orderReference, status:"accept", time, signature} — завжди;
 //    валідний підпис ACK — лише на валідний колбек (інакше ACK стає «оракулом» підпису)
 // 4) Після успішної оплати — email-підтвердження через Brevo рівно один раз, лише для
-//    замовлення, що є в Netlify Blobs зі статусом pending і тією ж сумою/валютою
+//    замовлення, що є в Netlify Blobs зі статусом pending і тією ж сумою/валютою.
+//    Лист вимкнено, поки не задано ORDER_EMAIL_ENABLED=true (utils/brevo.js)
 
-import { sendOrderConfirmationEmail } from "./utils/brevo.js";
+import { isOrderEmailEnabled, sendOrderConfirmationEmail } from "./utils/brevo.js";
 import { getOrder, getOrderItems, markEmailSent } from "./utils/order-store.js";
 import { truncateForLog, validateCallbackFields } from "./utils/wfp-callback-fields.js";
 import { resolveMerchant } from "./utils/wfp-config.js";
@@ -44,6 +45,17 @@ function amountsMatch(callbackAmount, storedAmount) {
 // ПІСЛЯ успішного листа: якщо Brevo впав, запис лишається pending і ретрай WFP спробує ще раз
 async function handleApprovedPayment(event, data) {
   const orderReference = s(data.orderReference);
+
+  // Лист вимкнено: ні Brevo, ні сховище не чіпаємо, оплату видно в лозі
+  if (!isOrderEmailEnabled()) {
+    console.log("WFP payment approved, order email is disabled", {
+      orderReference,
+      amount: truncateForLog(data.amount, 16),
+      currency: s(data.currency),
+    });
+    return;
+  }
+
   const customerEmail = s(data.email || data.clientEmail);
   const customerName = [s(data.clientFirstName), s(data.clientLastName)].filter(Boolean).join(" ");
   const customerPhone = s(data.phone || data.clientPhone);

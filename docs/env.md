@@ -11,7 +11,7 @@
 | Мерчант WFP | sandbox-дефолти з `wfp-config.js` | sandbox-дефолти | реальний мерчант Rae |
 | Публічний URL функцій | тунель `https://<slug>--rae-shop.netlify.live` | draft-URL | `https://rae-shop.netlify.app` |
 | Blobs | локальне сховище `.netlify/blobs-serve/` | сховище сайту | сховище сайту |
-| Листи Brevo | **справжні** (той самий акаунт), слати собі | справжні | покупцям |
+| Листи Brevo (лише при `ORDER_EMAIL_ENABLED=true`) | **справжні** (той самий акаунт), слати собі | справжні | покупцям |
 
 Netlify **не читає** `.env` при деплої. У проді діють тільки змінні з UI (або
 `npx netlify env:set KEY "value" --context production`), і нові значення застосовуються лише
@@ -42,13 +42,14 @@ Netlify **не читає** `.env` при деплої. У проді діють
 | `WFP_TEST_SECRET_KEY` | checkout, callback, wfp-return, `replay-callback.js` | порожньо (sandbox-дефолт) | не потрібен |
 | `WFP_SERVICE_URL` | checkout | `https://<slug>--rae-shop.netlify.live/.netlify/functions/wfp-callback` | `https://rae-shop.netlify.app/.netlify/functions/wfp-callback` |
 | `WFP_RETURN_URL` | checkout | опційно: `https://<slug>--rae-shop.netlify.live/.netlify/functions/wfp-return` | `https://rae-shop.netlify.app/.netlify/functions/wfp-return` (перехідник, **не** сторінка Webflow: WFP повертає покупця POST-ом). Без токена (підписаний номер checkout дописує в шлях сам) і без query: Netlify дописав би його до адреси сайту |
+| `ORDER_EMAIL_ENABLED` | callback | порожньо (лист вимкнено); `true` для тесту листа | **зараз не задано = вимкнено**; `true` вмикає лист ([як](brevo-and-blobs.md#вимикач-листа-order_email_enabled)) |
 | `BREVO_API_KEY` | brevo | ключ Brevo | ключ Brevo |
 | `BREVO_ORDER_CONFIRMATION_TEMPLATE_ID` | brevo | ID шаблону | ID шаблону |
 | `BREVO_SENDER_EMAIL` / `_NAME` | brevo | опційно | опційно (відправник має бути верифікований) |
 | `CORS_ALLOWED_ORIGIN` | checkout | порожньо (= `*`) | усі домени Webflow-сайту через кому (staging `webflow.io` + прод з `www` і без) |
 | `DEBUG_WFP_CALLBACK` | callback | `1` за потреби | **не задавати** |
 
-Обов'язкові для листа: `WFP_SERVICE_URL`, секрет WFP (за режимом), `BREVO_API_KEY`,
+Обов'язкові для листа: `ORDER_EMAIL_ENABLED=true`, `WFP_SERVICE_URL`, секрет WFP (за режимом), `BREVO_API_KEY`,
 `BREVO_ORDER_CONFIRMATION_TEMPLATE_ID`.
 
 **Один мерчант:** акаунт, домен, секрет і `WFP_TEST_MODE` мають належати одному мерчанту.
@@ -72,7 +73,7 @@ Netlify **не читає** `.env` при деплої. У проді діють
 - **`CHECKOUT_ENDPOINT` як env-змінної.** Збірки немає, підставити значення в бандл нікому.
   URL бекенду — константа в `public/app.js`; локально її перевизначає
   `window.RAE_CHECKOUT_ENDPOINT`, який виставляє лише `test/local-preview.html`.
-- **Make, Meta та інших інтеграцій.** Після оплати — тільки лист Brevo.
+- **Make, Meta та інших інтеграцій.** Після оплати — тільки лист Brevo (зараз вимкнений).
 - **Env для Blobs.** Працює без змінних.
 
 ## Тестовий мерчант WFP
@@ -186,7 +187,7 @@ curl -s -i -X OPTIONS $URL | grep -i '^HTTP\|access-control'
 
 1. Netlify → Environment variables, контекст **Production**: `WFP_MERCHANT_ACCOUNT`,
    `WFP_MERCHANT_DOMAIN`, `WFP_SECRET_KEY`, `WFP_SERVICE_URL`, `WFP_TEST_MODE` не `true`,
-   `BREVO_*`, `CORS_ALLOWED_ORIGIN` з усіма доменами, `WFP_RETURN_URL` (без нього
+   `ORDER_EMAIL_ENABLED` і `BREVO_*` (лише коли вмикаємо лист), `CORS_ALLOWED_ORIGIN` з усіма доменами, `WFP_RETURN_URL` (без нього
    WFP не поверне покупця на «Дякуємо»).
 2. Контекст **Deploy Previews**: `WFP_TEST_MODE=true`, щоб прев'ю не ходили в live.
 3. **Не** задавати в проді `DEBUG_WFP_CALLBACK`.

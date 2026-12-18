@@ -21,13 +21,15 @@ vi.mock("../utils/order-store.js", async (importOriginal) => {
     }),
   };
 });
-vi.mock("../utils/brevo.js", () => ({
+vi.mock("../utils/brevo.js", async (importOriginal) => ({
+  ...(await importOriginal()), // вимикач ORDER_EMAIL_ENABLED — справжній
   sendOrderConfirmationEmail: vi.fn(async () => ({ messageId: "m1" })),
 }));
 
 import { handler } from "../wfp-callback.js";
 import { handler as checkoutHandler } from "../checkout.js";
 import { sendOrderConfirmationEmail } from "../utils/brevo.js";
+import { getOrder, markEmailSent } from "../utils/order-store.js";
 import { WFP_SANDBOX } from "../utils/wfp-config.js";
 import { buildAckBaseString, buildCallbackBaseString, hmacMd5Hex } from "../utils/wfp-signature.js";
 
@@ -81,6 +83,7 @@ let spies;
 beforeEach(() => {
   orders.clear();
   vi.stubEnv("WFP_TEST_MODE", "true");
+  vi.stubEnv("ORDER_EMAIL_ENABLED", "true");
   vi.stubEnv("WFP_TEST_SECRET_KEY", "");
   vi.stubEnv("WFP_MERCHANT_ACCOUNT", "");
   vi.stubEnv("WFP_MERCHANT_DOMAIN", "");
@@ -199,6 +202,36 @@ describe("wfp-callback: справжній колбек", () => {
     expect(response.statusCode).toBe(200);
     expect(JSON.parse(response.body).status).toBe("accept");
     expect(sendOrderConfirmationEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe("wfp-callback: вимикач листа ORDER_EMAIL_ENABLED", () => {
+  it.each([undefined, "", "false", "1"])("%s → Brevo і сховище не чіпаємо, ACK підписаний, у лозі без помилок", async (value) => {
+    vi.stubEnv("ORDER_EMAIL_ENABLED", value);
+    vi.mocked(getOrder).mockClear();
+    vi.mocked(markEmailSent).mockClear();
+    orders.set(ORDER_REF, pendingOrder());
+
+    const response = await handler(postEvent(signCallback(callbackData())));
+    const ack = JSON.parse(response.body);
+    expect(response.statusCode).toBe(200);
+    expect(ack.signature).toBe(hmacMd5Hex(buildAckBaseString(ORDER_REF, "accept", ack.time), SECRET));
+
+    expect(sendOrderConfirmationEmail).not.toHaveBeenCalled();
+    expect(getOrder).not.toHaveBeenCalled();
+    expect(markEmailSent).not.toHaveBeenCalled();
+    expect(console.error).not.toHaveBeenCalled();
+    expect(console.warn).not.toHaveBeenCalled();
+    const logs = capturedLogs(spies);
+    expect(logs).toContain("order email is disabled");
+    expect(logs).not.toContain("buyer@example.com");
+  });
+
+  it.each(["true", " True "])("%j → лист надсилається", async (value) => {
+    vi.stubEnv("ORDER_EMAIL_ENABLED", value);
+    orders.set(ORDER_REF, pendingOrder());
+    await handler(postEvent(signCallback(callbackData())));
+    expect(sendOrderConfirmationEmail).toHaveBeenCalledOnce();
   });
 });
 
