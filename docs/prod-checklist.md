@@ -75,7 +75,7 @@
     ціна на сторінках, і знак `$` у розмітці кошика та карток → `₴`/`грн`. Інакше столик за
     1950 USD оплатиться як 1950 грн. `data-price` — лише цифри: `81900` або `81900.50`
     (`81900,50` скрипт прочитає як `8190050`, `81.900` — як `81.9`). У кошику знак уже змінено на `UAH`
-    (компонент Cart inner, 2026-12-18, не опубліковано); у картках на головній ще `$`.
+    (компонент Cart inner, 2026-12-18); у картках на головній ще `$`.
   - [x] **Старі кошики з доларовими цінами.** Запис кошика має поле `currency`; `getCartWithExpiry` відкидає
     запис з іншою валютою або без поля.
   - [ ] **Live-мерчанта вмикати не раніше ніж через 3 дні** після одночасного виходу гривневих цін і коду
@@ -119,7 +119,7 @@
 - [ ] `WFP_TEST_MODE` **не** `true` (`false` або не задано)
 - [ ] `CORS_ALLOWED_ORIGIN` — усі домени Webflow-сайту через кому (staging `webflow.io` + прод
       з `www` і без: `https://www.raebytovstyi.com`, `https://raebytovstyi.com`)
-- [ ] `WFP_RETURN_URL` = `https://rae-shop.netlify.app/.netlify/functions/wfp-return` (розділ 6)
+- [x] `WFP_RETURN_URL` = `https://rae-shop.netlify.app/.netlify/functions/wfp-return` (розділ 6)
 - [ ] `BREVO_API_KEY`, `BREVO_ORDER_CONFIRMATION_TEMPLATE_ID`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME`
 - [ ] `DEBUG_WFP_CALLBACK` **не** задано
 - [ ] `WFP_TEST_SECRET_KEY` у Production не потрібен
@@ -188,7 +188,7 @@
 
 - [ ] `returnUrl` — сторінка «дякуємо» після оплати. Перехідник `wfp-return` зроблено
       (2026-12-15, [wayforpay.md](wayforpay.md#повернення-покупця-returnurl--wfp-return)). Лишилось:
-      - [x] сторінка «Дякуємо» створена у Webflow (`/thank-you`, pageId `6b2514a99296a54884dd1c54`, noindex, поза sitemap; **не опублікована** — чекає publish)
+      - [x] сторінка «Дякуємо» створена у Webflow (`/thank-you`, pageId `6b2514a99296a54884dd1c54`, noindex, поза sitemap; опублікована на `webflow.io` 2026-12-18)
       - [ ] **прод-домен:** `www.raebytovstyi.com` опублікований, на ньому відкривається `/thank-you`, а
             `raebytovstyi.com` без www переадресовує на www. Кошик і «Дякуємо» мають бути на одному
             origin, інакше кошик не очиститься і `purchase` не спрацює. Станом на 2026-12-18
