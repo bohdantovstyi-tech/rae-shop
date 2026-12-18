@@ -300,6 +300,13 @@ Webflow-елементи нижче — звичайні `div` без ролі, 
 | `[data-rae-cookie-banner-close]` | Кнопка закриття **всередині** банера. Клік ховає банер (`display:none`, `aria-hidden="true"`, знімає `is-visible`) і пише `rae_cookie_banner_closed` у localStorage на 12 місяців. Не-`button` отримує `role="button"` і `tabindex="0"`, Enter/Space = клік (`<a href>`: Enter нативний, `preventDefault` на кліку). Кнопки «Відхилити» немає — рішення бізнесу |
 | `[data-rae-thank-you]` | Маркер сторінки «Дякуємо» (довільний елемент, напр. секція). Без нього `purchase` не стріляє. Ставиться **лише** на сторінку успішної оплати, не на сторінку «Оплата не пройшла» |
 
+**Фактичний банер на сайті (з 2026-12-18)** працює не через ці атрибути, а через окремий скрипт у
+Webflow: Site settings → Custom code → **Footer code**, блок «Cookie banner». Хуки — `#cookie-banner`
+(клас `.cookie`, `display:none` у Designer) і `#cookie-btn` (це `div`: скрипт додає `role`, `tabindex`,
+Enter/Space). Показує банер (`display:block`), поки його не закрили; ключ і термін ті самі —
+`rae_cookie_banner_closed`, 12 місяців. Від `analytics.js` і `enabled` не залежить. Атрибути
+`data-rae-cookie-banner*` лишаються запасним варіантом — на `#cookie-banner` їх не вішати.
+
 Відсутність банера/кнопки — не помилка (нічого не відбувається). Ключі localStorage аналітики:
 `rae_cookie_banner_closed`, `rae_pending_purchase`, `rae_analytics_sent_orders`, `rae_analytics_debug`.
 

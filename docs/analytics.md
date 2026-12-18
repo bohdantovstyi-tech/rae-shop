@@ -173,8 +173,9 @@ const ANALYTICS_CONFIG = {
 5. **Сторінки Webflow:**
    - «Дякуємо»: додати елемент з атрибутом `data-rae-thank-you`.
    - «Оплата не пройшла»: без маркера.
-   - Кукі-банер: елемент `[data-rae-cookie-banner]` (`display:none` за замовчуванням) з кнопкою
-     `[data-rae-cookie-banner-close]` усередині. Деталі — [dom-hooks.md](dom-hooks.md).
+   - Кукі-банер: **уже є** — `#cookie-banner` / `#cookie-btn`, скрипт у Webflow Custom code (Footer),
+     від `enabled` не залежить. Атрибути `data-rae-cookie-banner*` на нього **не вішати**: вийде дві
+     логіки на одному елементі. Деталі — [dom-hooks.md](dom-hooks.md).
 6. **Env бекенду** (описує [env.md](env.md)): `WFP_RETURN_URL`, `RAE_THANK_YOU_URL`, `RAE_PAYMENT_FAILED_URL`.
 7. **Форми:** на сайті їх немає. Якщо з'являться форми з email/телефоном — у Meta Events Manager вимкнути
    Automatic Advanced Matching, додати `fbq('set','autoConfig',false,<pixelId>)` перед `init`, а форму

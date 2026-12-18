@@ -6,7 +6,7 @@
 ## Наступний крок
 
 Аналітика готова, чекає активації: ID від клієнта, сторінки Webflow «Дякуємо» (`data-rae-thank-you`)
-і «Оплата не пройшла», кукі-банер, env `WFP_RETURN_URL`/`RAE_THANK_YOU_URL`/`RAE_PAYMENT_FAILED_URL`,
+і «Оплата не пройшла», env `WFP_RETURN_URL`/`RAE_THANK_YOU_URL`/`RAE_PAYMENT_FAILED_URL`,
 звірка полів returnUrl на sandbox-оплаті через тунель (prod-checklist, розділ 6). Далі — як раніше:
 Вибрати задачу з [prod-checklist.md](prod-checklist.md): блокер проду **серверна
 перевірка цін** (backend); вада кошика `.remove-btn` з розділу «6. UX» (frontend → tester).
@@ -23,6 +23,11 @@
 _Немає._
 
 ## Зроблено
+
+- **2026-12-18** — Кукі-банер: скрипт у Webflow Custom code (Footer) показує `#cookie-banner`, клік по
+  `#cookie-btn` ховає його на 12 місяців (`rae_cookie_banner_closed`). Перевірено техлідом на сторінках
+  staging з підстановкою скрипта (375/1440: показ, закриття, reload, інша сторінка, термін, Enter).
+  Збережено у Webflow, **чекає publish**.
 
 - **2026-12-15** — Основа аналітики **Clarity + GA4 + Meta Pixel**, вимкнена (`enabled:false` у
   `public/analytics.js`); запуск — 3 ID + `true` + тег у Head Webflow (чекліст у
